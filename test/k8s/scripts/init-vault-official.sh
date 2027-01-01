@@ -7,16 +7,13 @@ VAULT_NAMESPACE="${VAULT_NAMESPACE:-vault}"
 VAULT_RELEASE="${VAULT_RELEASE:-vault}"
 STATE_DIR="$ROOT_DIR/test/k8s/.lab"
 INIT_FILE="$STATE_DIR/${VAULT_RELEASE}-init.json"
-if [[ ! -s "$INIT_FILE" && -s "$STATE_DIR/official-vault-init.json" ]]; then
-  INIT_FILE="$STATE_DIR/official-vault-init.json"
-fi
 
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
 mkdir -p "$STATE_DIR"
 
 if [[ ! -s "$INIT_FILE" ]]; then
   kubectl --context "$CONTEXT" -n "$VAULT_NAMESPACE" exec "$VAULT_RELEASE-0" -- \
-    env VAULT_ADDR=http://127.0.0.1:8200 vault operator init \
+    env VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/vault/userconfig/vault-tls/ca.crt vault operator init \
     -key-shares=5 -key-threshold=3 -format=json > "$INIT_FILE"
 fi
 
@@ -24,11 +21,11 @@ unseal_if_needed() {
   local pod="$1"
   local sealed
   sealed="$(kubectl --context "$CONTEXT" -n "$VAULT_NAMESPACE" exec "$pod" -- \
-    env VAULT_ADDR=http://127.0.0.1:8200 vault status -format=json 2>/dev/null | jq -r '.sealed' || true)"
+    env VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/vault/userconfig/vault-tls/ca.crt vault status -format=json 2>/dev/null | jq -r '.sealed' || true)"
   if [[ "$sealed" == true ]]; then
     for key in $(jq -r '.unseal_keys_b64[0:3][]' "$INIT_FILE"); do
       kubectl --context "$CONTEXT" -n "$VAULT_NAMESPACE" exec "$pod" -- \
-        env VAULT_ADDR=http://127.0.0.1:8200 vault operator unseal "$key" >/dev/null
+        env VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/vault/userconfig/vault-tls/ca.crt vault operator unseal "$key" >/dev/null
     done
   fi
 }
@@ -36,9 +33,17 @@ unseal_if_needed() {
 unseal_if_needed "$VAULT_RELEASE-0"
 
 for pod in "$VAULT_RELEASE-1" "$VAULT_RELEASE-2"; do
-  kubectl --context "$CONTEXT" -n "$VAULT_NAMESPACE" exec "$pod" -- \
-    env VAULT_ADDR=http://127.0.0.1:8200 vault operator raft join \
-    "http://$VAULT_RELEASE-0.$VAULT_RELEASE-internal:8200" >/dev/null 2>&1 || true
+  joined=false
+  for attempt in $(seq 1 30); do
+    if kubectl --context "$CONTEXT" -n "$VAULT_NAMESPACE" exec "$pod" -- \
+      env VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/vault/userconfig/vault-tls/ca.crt vault operator raft join \
+      "https://$VAULT_RELEASE-0.$VAULT_RELEASE-internal:8200" >/dev/null 2>&1; then
+      joined=true
+      break
+    fi
+    sleep 2
+  done
+  [[ "$joined" == true ]] || { echo "failed to join $pod to Raft" >&2; exit 1; }
   unseal_if_needed "$pod"
 done
 
@@ -48,5 +53,5 @@ jq -r '.unseal_keys_b64[]' "$INIT_FILE" > "$STATE_DIR/${VAULT_RELEASE}-unseal-ke
 chmod 600 "$INIT_FILE" "$STATE_DIR/${VAULT_RELEASE}-root-token.txt" "$STATE_DIR/${VAULT_RELEASE}-unseal-keys.txt"
 
 kubectl --context "$CONTEXT" -n "$VAULT_NAMESPACE" exec "$VAULT_RELEASE-0" -- \
-  env VAULT_ADDR=http://$VAULT_RELEASE-active:8200 VAULT_TOKEN="$root_token" \
+  env VAULT_ADDR=https://$VAULT_RELEASE-active:8200 VAULT_CACERT=/vault/userconfig/vault-tls/ca.crt VAULT_TOKEN="$root_token" \
   vault operator raft list-peers

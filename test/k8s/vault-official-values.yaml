@@ -1,6 +1,6 @@
 global:
   enabled: true
-  tlsDisable: true
+  tlsDisable: false
 
 injector:
   enabled: false
@@ -35,7 +35,9 @@ server:
         listener "tcp" {
           address         = "[::]:8200"
           cluster_address = "[::]:8201"
-          tls_disable     = 1
+          tls_disable     = 0
+          tls_cert_file   = "/vault/userconfig/vault-tls/tls.crt"
+          tls_key_file    = "/vault/userconfig/vault-tls/tls.key"
         }
 
         storage "raft" {
@@ -43,3 +45,17 @@ server:
         }
 
         service_registration "kubernetes" {}
+  extraEnvironmentVars:
+    VAULT_CACERT: /vault/userconfig/vault-tls/ca.crt
+  volumes:
+    - name: vault-tls
+      secret:
+        secretName: vault-tls
+  volumeMounts:
+    - name: vault-tls
+      mountPath: /vault/userconfig/vault-tls
+      readOnly: true
+    - name: vault-tls
+      mountPath: /etc/ssl/certs/ca-certificates.crt
+      subPath: ca.crt
+      readOnly: true

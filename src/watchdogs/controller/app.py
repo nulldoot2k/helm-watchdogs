@@ -32,6 +32,10 @@ LEASE_NAME = os.getenv("LEASE_NAME", "vault-watchdogs-leader")
 VAULT_SERVICE = os.getenv("VAULT_SERVICE", "vault-active")
 VAULT_SCHEME = os.getenv("VAULT_SCHEME", "http").lower()
 VAULT_PORT = integer_env("VAULT_PORT", 8200)
+VAULT_CA_FILE = os.getenv("VAULT_CA_FILE", "")
+VAULT_INTERNAL_SERVICE = os.getenv(
+    "VAULT_INTERNAL_SERVICE", f"{VAULT_STATEFULSET}-internal.{NS}.svc"
+)
 INTERVAL = integer_env("WATCHDOG_INTERVAL_SECONDS", 10)
 HEALTH_PORT = integer_env("HEALTH_PORT", 8080)
 MODE = os.getenv("WATCHDOG_MODE", "observe").lower()
@@ -155,11 +159,15 @@ def leader_check():
         return False
 
 
-def vault_status(pod_ip):
-    context = ssl.create_default_context() if VAULT_SCHEME == "https" else None
+def vault_status(pod_ip, pod_name):
+    context = None
+    host = pod_ip
+    if VAULT_SCHEME == "https":
+        context = ssl.create_default_context(cafile=VAULT_CA_FILE or None)
+        host = f"{pod_name}.{VAULT_INTERNAL_SERVICE}"
     try:
         _, result = request(
-            f"{VAULT_SCHEME}://{pod_ip}:{VAULT_PORT}/v1/sys/seal-status",
+            f"{VAULT_SCHEME}://{host}:{VAULT_PORT}/v1/sys/seal-status",
             context=context,
         )
         return result
@@ -263,7 +271,7 @@ def reconcile():
         ip = pod.get("status", {}).get("podIP")
         if phase == "Running" and ip:
             running += 1
-            status = vault_status(ip)
+            status = vault_status(ip, name)
             if status.get("error"):
                 status_errors.append(f"{name}: {status['error']}")
             else:

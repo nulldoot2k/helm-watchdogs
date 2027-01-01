@@ -62,6 +62,12 @@ spec:
           value: {{ .Values.vault.scheme | quote }}
         - name: VAULT_PORT
           value: {{ .Values.vault.port | quote }}
+        - name: VAULT_INTERNAL_SERVICE
+          value: {{ printf "%s-internal.%s.svc" .Values.vault.statefulSet .Values.vault.namespace | quote }}
+        {{- if .Values.vault.tls.enabled }}
+        - name: VAULT_CA_FILE
+          value: /var/run/watchdogs/vault-ca/{{ .Values.vault.tls.caKey }}
+        {{- end }}
         - name: WATCHDOG_INTERVAL_SECONDS
           value: {{ .Values.watchdog.intervalSeconds | quote }}
         - name: HEALTH_PORT
@@ -96,8 +102,13 @@ spec:
           initialDelaySeconds: 5
           periodSeconds: 10
         securityContext: {{- toYaml .Values.watchdog.securityContext | nindent 10 }}
-        {{- if or .Values.keyProvider.tokenSecretName .Values.keyProvider.caSecretName }}
+        {{- if or .Values.keyProvider.tokenSecretName .Values.keyProvider.caSecretName .Values.vault.tls.enabled }}
         volumeMounts:
+        {{- if .Values.vault.tls.enabled }}
+        - name: vault-ca
+          mountPath: /var/run/watchdogs/vault-ca
+          readOnly: true
+        {{- end }}
         {{- if .Values.keyProvider.tokenSecretName }}
         - name: key-provider-token
           mountPath: /var/run/watchdogs/key-provider
@@ -110,8 +121,16 @@ spec:
         {{- end }}
         {{- end }}
         resources: {{- toYaml .Values.watchdog.resources | nindent 10 }}
-      {{- if or .Values.keyProvider.tokenSecretName .Values.keyProvider.caSecretName }}
+      {{- if or .Values.keyProvider.tokenSecretName .Values.keyProvider.caSecretName .Values.vault.tls.enabled }}
       volumes:
+      {{- if .Values.vault.tls.enabled }}
+      - name: vault-ca
+        secret:
+          secretName: {{ .Values.vault.tls.caSecretName }}
+          items:
+          - key: {{ .Values.vault.tls.caKey }}
+            path: {{ .Values.vault.tls.caKey }}
+      {{- end }}
       {{- if .Values.keyProvider.tokenSecretName }}
       - name: key-provider-token
         secret:

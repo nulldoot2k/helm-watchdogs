@@ -46,7 +46,7 @@ case "${1:-}" in
   raft)
     token="$(<"$(token_file)")"
     peers="$(kubectl_cmd -n "$VAULT_NAMESPACE" exec "$VAULT_STATEFULSET-0" -- \
-      env VAULT_ADDR=http://$VAULT_STATEFULSET-active:8200 VAULT_TOKEN="$token" \
+      env VAULT_ADDR=https://$VAULT_STATEFULSET-active:8200 VAULT_CACERT=/vault/userconfig/vault-tls/ca.crt VAULT_TOKEN="$token" \
       vault operator raft list-peers)"
     [[ "$(printf '%s\n' "$peers" | grep -c "$VAULT_STATEFULSET-")" -eq 3 ]]
     printf '%s\n' "$peers" | grep -q leader
@@ -56,7 +56,7 @@ case "${1:-}" in
     token="$(<"$(token_file)")"
     for index in 0 1 2; do
       status_json="$(kubectl_cmd -n "$VAULT_NAMESPACE" exec \
-        "$VAULT_STATEFULSET-$index" -- env VAULT_ADDR=http://127.0.0.1:8200 \
+        "$VAULT_STATEFULSET-$index" -- env VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/vault/userconfig/vault-tls/ca.crt \
         VAULT_TOKEN="$token" vault status -format=json)"
       jq -e '.initialized == true and .sealed == false' >/dev/null <<<"$status_json"
     done
@@ -125,7 +125,7 @@ case "${1:-}" in
         "data-$target" -o jsonpath='{.metadata.uid}')"
       if [[ "$target" == "$VAULT_STATEFULSET-0" ]]; then
         peers="$(kubectl_cmd -n "$VAULT_NAMESPACE" exec "$VAULT_STATEFULSET-0" -- \
-          env VAULT_ADDR=http://$VAULT_STATEFULSET-active:8200 VAULT_TOKEN="$token" \
+          env VAULT_ADDR=https://$VAULT_STATEFULSET-active:8200 VAULT_CACERT=/vault/userconfig/vault-tls/ca.crt VAULT_TOKEN="$token" \
           vault operator raft list-peers)"
         leader="$(printf '%s\n' "$peers" | awk '/leader/ { print $1; exit }')"
         [[ -n "$leader" ]] && target="$leader"
