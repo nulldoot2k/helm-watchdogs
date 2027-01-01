@@ -36,6 +36,7 @@ VAULT_CA_FILE = os.getenv("VAULT_CA_FILE", "")
 VAULT_INTERNAL_SERVICE = os.getenv(
     "VAULT_INTERNAL_SERVICE", f"{VAULT_STATEFULSET}-internal.{NS}.svc"
 )
+VAULT_TLS_SERVER_NAME = os.getenv("VAULT_TLS_SERVER_NAME", "")
 INTERVAL = integer_env("WATCHDOG_INTERVAL_SECONDS", 10)
 HEALTH_PORT = integer_env("HEALTH_PORT", 8080)
 MODE = os.getenv("WATCHDOG_MODE", "observe").lower()
@@ -164,7 +165,9 @@ def vault_status(pod_ip, pod_name):
     host = pod_ip
     if VAULT_SCHEME == "https":
         context = ssl.create_default_context(cafile=VAULT_CA_FILE or None)
-        host = f"{pod_name}.{VAULT_INTERNAL_SERVICE}"
+        host = (VAULT_TLS_SERVER_NAME or "{pod}." + VAULT_INTERNAL_SERVICE).replace(
+            "{pod}", pod_name
+        )
     try:
         _, result = request(
             f"{VAULT_SCHEME}://{host}:{VAULT_PORT}/v1/sys/seal-status",

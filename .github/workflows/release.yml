@@ -32,6 +32,10 @@ jobs:
         with:
           context: src/watchdogs/controller
           push: true
+          # Client clusters may run on Intel/AMD or ARM64 nodes (including
+          # local Kubernetes on Apple Silicon). Publish one multi-platform
+          # manifest so the chart never selects an unavailable image variant.
+          platforms: linux/amd64,linux/arm64
           tags: |
             ghcr.io/${{ env.OWNER }}/vault-watchdogs/controller:${{ env.VERSION }}
             ghcr.io/${{ env.OWNER }}/vault-watchdogs/controller:latest

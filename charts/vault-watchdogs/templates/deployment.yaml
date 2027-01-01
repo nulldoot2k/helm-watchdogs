@@ -64,6 +64,10 @@ spec:
           value: {{ .Values.vault.port | quote }}
         - name: VAULT_INTERNAL_SERVICE
           value: {{ printf "%s-internal.%s.svc" .Values.vault.statefulSet .Values.vault.namespace | quote }}
+        {{- if .Values.vault.tls.serverName }}
+        - name: VAULT_TLS_SERVER_NAME
+          value: {{ .Values.vault.tls.serverName | quote }}
+        {{- end }}
         {{- if .Values.vault.tls.enabled }}
         - name: VAULT_CA_FILE
           value: /var/run/watchdogs/vault-ca/{{ .Values.vault.tls.caKey }}
