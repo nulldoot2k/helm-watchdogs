@@ -167,6 +167,47 @@ def vault_status(pod_ip):
         return {"error": str(exc)}
 
 
+def recovery_action(pod_name, status):
+    if not status.get("sealed"):
+        return
+    cluster_id = status.get("cluster_id") or status.get("cluster_name") or "unknown"
+    if MODE == "observe":
+        log("incident_detected", pod=pod_name, reason="vault_sealed", action="observe_only")
+        return
+    if KEY_PROVIDER is None:
+        log(
+            "recovery_blocked",
+            pod=pod_name,
+            reason="key_provider_not_configured",
+            mode=MODE,
+        )
+        return
+    try:
+        provider_health = KEY_PROVIDER.health()
+        if MODE == "assist":
+            log(
+                "recovery_action_required",
+                pod=pod_name,
+                reason="vault_sealed",
+                provider_healthy=provider_health,
+            )
+            return
+        operation = KEY_PROVIDER.begin_unseal(
+            cluster_id=cluster_id,
+            node_id=pod_name,
+            nonce=status.get("nonce", ""),
+        )
+        log(
+            "recovery_requested",
+            pod=pod_name,
+            cluster_id=cluster_id,
+            operation_id=operation.get("operation_id") or operation.get("id"),
+            operation_status=operation.get("status"),
+        )
+    except KeyProviderError as exc:
+        log("recovery_provider_failed", pod=pod_name, error=str(exc))
+
+
 def node_status(node_name):
     if not node_name:
         return {"name": "", "ready": None}
@@ -225,6 +266,8 @@ def reconcile():
             status = vault_status(ip)
             if status.get("error"):
                 status_errors.append(f"{name}: {status['error']}")
+            else:
+                recovery_action(name, status)
             inventory = pod_inventory(pod)
             log(
                 "pod_status",
