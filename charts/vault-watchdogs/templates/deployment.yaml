@@ -16,10 +16,27 @@ spec:
         app.kubernetes.io/name: vault-watchdogs
     spec:
       serviceAccountName: vault-watchdogs
-      securityContext:
-        runAsNonRoot: true
-        seccompProfile:
-          type: RuntimeDefault
+      securityContext: {{- toYaml .Values.watchdog.podSecurityContext | nindent 8 }}
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.watchdog.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.watchdog.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.watchdog.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.watchdog.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
       - name: watchdog
         image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
@@ -78,11 +95,7 @@ spec:
             port: health
           initialDelaySeconds: 5
           periodSeconds: 10
-        securityContext:
-          allowPrivilegeEscalation: false
-          readOnlyRootFilesystem: true
-          capabilities:
-            drop: ["ALL"]
+        securityContext: {{- toYaml .Values.watchdog.securityContext | nindent 10 }}
         {{- if or .Values.keyProvider.tokenSecretName .Values.keyProvider.caSecretName }}
         volumeMounts:
         {{- if .Values.keyProvider.tokenSecretName }}
@@ -96,13 +109,7 @@ spec:
           readOnly: true
         {{- end }}
         {{- end }}
-        resources:
-          requests:
-            cpu: 10m
-            memory: 32Mi
-          limits:
-            cpu: 100m
-            memory: 128Mi
+        resources: {{- toYaml .Values.watchdog.resources | nindent 10 }}
       {{- if or .Values.keyProvider.tokenSecretName .Values.keyProvider.caSecretName }}
       volumes:
       {{- if .Values.keyProvider.tokenSecretName }}

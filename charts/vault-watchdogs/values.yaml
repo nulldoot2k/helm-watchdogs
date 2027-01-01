@@ -1,7 +1,8 @@
 image:
   repository: ghcr.io/nulldoot2k/vault-watchdogs/controller
-  tag: v0.1.2
+  tag: v0.1.3
   pullPolicy: IfNotPresent
+  pullSecrets: []
 vault:
   namespace: vault
   service: vault-active
@@ -9,12 +10,49 @@ vault:
   labelSelector: app.kubernetes.io/name=vault
   scheme: http
   port: 8200
+  tls:
+    enabled: false
+    caSecretName: ""
+    caKey: ca.crt
+    serverName: ""
 watchdog:
   replicas: 2
   intervalSeconds: 10
   healthPort: 8080
   mode: observe
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  podSecurityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+service:
+  enabled: true
+  type: ClusterIP
+  port: 8080
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}
 keyProvider:
   url: ""
   tokenSecretName: ""
+  tokenKey: token
   caSecretName: ""
+  caKey: ca.crt
