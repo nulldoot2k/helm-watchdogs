@@ -65,10 +65,16 @@ case "${1:-}" in
   watchdog-health)
     kubectl_cmd -n "$WATCHDOG_NAMESPACE" rollout status \
       deployment/vault-watchdogs --timeout=120s >/dev/null
-    pod="$(kubectl_cmd -n "$WATCHDOG_NAMESPACE" get pod \
-      "$(kubectl_cmd -n "$WATCHDOG_NAMESPACE" get lease vault-watchdogs-leader \
-        -o jsonpath='{.spec.holderIdentity}')" \
-      -o jsonpath='{.metadata.name}')"
+    pod=""
+    for _ in {1..30}; do
+      holder="$(kubectl_cmd -n "$WATCHDOG_NAMESPACE" get lease vault-watchdogs-leader \
+        -o jsonpath='{.spec.holderIdentity}')"
+      if [[ -n "$holder" ]] && kubectl_cmd -n "$WATCHDOG_NAMESPACE" get pod "$holder" >/dev/null 2>&1; then
+        pod="$holder"
+        break
+      fi
+      sleep 1
+    done
     [[ -n "$pod" ]]
     kubectl_cmd -n "$WATCHDOG_NAMESPACE" exec "$pod" -- python -c \
       'import urllib.request; assert urllib.request.urlopen("http://127.0.0.1:8080/readyz").status == 200'
