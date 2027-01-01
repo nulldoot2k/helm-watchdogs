@@ -16,6 +16,8 @@ jobs:
       OWNER: ${{ github.repository_owner }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: azure/setup-helm@v4
         with:
           version: v3.17.3
@@ -50,15 +52,17 @@ jobs:
           sha256sum dist/install.yaml > dist/SHA256SUMS
       - name: Publish chart to GHCR OCI
         run: helm push dist/vault-watchdogs-*.tgz oci://ghcr.io/${OWNER}/vault-watchdogs
-      - name: Create GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            dist/install.yaml
-            dist/SHA256SUMS
       - name: Publish classic Helm repository for helm repo add
         uses: helm/chart-releaser-action@v1.7.0
         env:
           CR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           charts_dir: charts
+          pages_branch: gh-pages
+      - name: Attach rendered manifest and checksums
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: |
+            dist/install.yaml
+            dist/SHA256SUMS
