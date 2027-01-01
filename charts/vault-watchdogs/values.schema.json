@@ -18,9 +18,13 @@
       "additionalProperties": false,
       "properties": {
         "namespace": {"type": "string", "minLength": 1},
-        "service": {"type": "string", "minLength": 1}
+        "service": {"type": "string", "minLength": 1},
+        "statefulSet": {"type": "string", "minLength": 1},
+        "labelSelector": {"type": "string", "minLength": 1},
+        "scheme": {"type": "string", "enum": ["http", "https"]},
+        "port": {"type": "integer", "minimum": 1, "maximum": 65535}
       },
-      "required": ["namespace", "service"]
+      "required": ["namespace", "service", "statefulSet", "labelSelector", "scheme", "port"]
     },
     "watchdog": {
       "type": "object",
@@ -28,13 +32,21 @@
       "properties": {
         "replicas": {"type": "integer", "minimum": 2},
         "intervalSeconds": {"type": "integer", "minimum": 1},
-        "autoUnseal": {"type": "boolean"},
-        "allowPodDelete": {"type": "boolean"},
-        "maxRemediationsPerHour": {"type": "integer", "minimum": 0},
-        "secretName": {"type": "string"}
+        "healthPort": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "mode": {"type": "string", "enum": ["observe", "assist", "managed"]}
       },
-      "required": ["replicas", "intervalSeconds", "autoUnseal", "allowPodDelete", "maxRemediationsPerHour", "secretName"]
+      "required": ["replicas", "intervalSeconds", "healthPort", "mode"]
+    },
+    "keyProvider": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {"type": "string"},
+        "tokenSecretName": {"type": "string"},
+        "caSecretName": {"type": "string"}
+      },
+      "required": ["url", "tokenSecretName"]
     }
   },
-  "required": ["image", "vault", "watchdog"]
+  "required": ["image", "vault", "watchdog", "keyProvider"]
 }

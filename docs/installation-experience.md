@@ -1,5 +1,8 @@
 # Installation experience
 
+> This document describes the supported installation experience for the
+> observe-only `v0.1.0` release. Managed recovery is future work.
+
 ## Product rule
 
 Internal architecture may be complex. Client installation must be simple,
@@ -12,21 +15,20 @@ product.
 For a Kubernetes Vault deployment, the normal installation is:
 
 ```bash
-helm repo add vault-watchdogs https://charts.vault-watchdogs.dev
+helm repo add vault-watchdogs https://nulldoot2k.github.io/helm-watchdogs
 helm repo update
-helm install watchdogs vault-watchdogs/watchdogs \
-  --namespace watchdogs \
+helm install watchdogs vault-watchdogs/vault-watchdogs \
+  --namespace vault-watchdogs \
   --create-namespace \
   --set vault.namespace=vault
 ```
 
-The chart should auto-discover the Vault StatefulSet, services, pods, and Raft
-topology from the namespace. A client only overrides discovery when the Vault
-deployment is non-standard:
+The chart uses the standard Vault Helm names by default. A client overrides
+discovery only when the Vault deployment is non-standard:
 
 ```bash
-helm install watchdogs vault-watchdogs/watchdogs \
-  -n watchdogs --create-namespace \
+helm install watchdogs vault-watchdogs/vault-watchdogs \
+  -n vault-watchdogs --create-namespace \
   --set vault.namespace=security \
   --set vault.statefulSet=custom-vault
 ```
@@ -36,49 +38,26 @@ helm install watchdogs vault-watchdogs/watchdogs \
 The project publishes a rendered, versioned installation manifest:
 
 ```bash
-kubectl apply -f https://releases.vault-watchdogs.dev/v0.1.0/install.yaml
+kubectl apply -f \
+  https://github.com/nulldoot2k/helm-watchdogs/releases/download/v0.1.0/install.yaml
 ```
 
 The manifest creates only Watchdogs resources. It must not delete or mutate
 Vault resources during installation.
 
-## First-run initialization
+## Verification
 
-After installation, one command starts a guided bootstrap:
-
-```bash
-kubectl -n watchdogs exec deploy/watchdogs -- watchdogs init
-```
-
-The wizard performs preflight checks, discovers Vault, detects its current seal
-state, initializes the Watchdogs database and Guardian quorum, and prints only
-the next safe operator action. It never prints raw key material into logs.
-
-For automation, the same flow accepts one declarative resource:
+After installation, verify the deployment and controller logs:
 
 ```bash
-kubectl apply -f watchdogs-cluster.yaml
+kubectl -n vault-watchdogs get pods,svc
+kubectl -n vault-watchdogs logs deploy/vault-watchdogs
 ```
-
-## Migration input
-
-Existing Shamir or Transit configuration is detected during preflight. The
-operator confirms the source once:
-
-```bash
-watchdogs init --from=shamir
-watchdogs init --from=transit
-watchdogs init --from=none
-```
-
-This is an installation or migration input, not a public runtime mode.
 
 ## Safety defaults
 
 - Initial policy is `observe`.
 - Vault data and PVCs are never deleted by install or uninstall.
-- Migration requires a backup confirmation.
-- Destructive recovery remains disabled until explicitly enabled.
 - Failed preflight leaves the existing Vault untouched.
 - Uninstall removes Watchdogs resources only.
 
@@ -89,8 +68,7 @@ helm upgrade watchdogs vault-watchdogs/watchdogs -n watchdogs
 helm rollback watchdogs 1 -n watchdogs
 ```
 
-Database migrations are versioned and run before a controller rollout. A
-failed migration blocks the rollout and leaves the previous controller active.
+The controller has no database migration step in this release.
 
 ## Distribution contract
 

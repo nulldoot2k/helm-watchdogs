@@ -21,6 +21,9 @@ rules:
 - apiGroups: ["apps"]
   resources: ["statefulsets"]
   verbs: ["get", "list"]
+- apiGroups: [""]
+  resources: ["persistentvolumeclaims"]
+  verbs: ["get", "list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -34,6 +37,28 @@ subjects:
 roleRef:
   kind: Role
   name: vault-watchdogs
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: vault-watchdogs-node-reader
+rules:
+- apiGroups: [""]
+  resources: ["nodes"]
+  verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: vault-watchdogs-node-reader
+subjects:
+- kind: ServiceAccount
+  name: vault-watchdogs
+  namespace: vault-watchdogs
+roleRef:
+  kind: ClusterRole
+  name: vault-watchdogs-node-reader
   apiGroup: rbac.authorization.k8s.io
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -60,6 +85,21 @@ roleRef:
   name: vault-watchdogs-leader
   apiGroup: rbac.authorization.k8s.io
 ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vault-watchdogs
+  namespace: vault-watchdogs
+  labels:
+    app.kubernetes.io/name: vault-watchdogs
+spec:
+  selector:
+    app.kubernetes.io/name: vault-watchdogs
+  ports:
+  - name: health
+    port: 8080
+    targetPort: health
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -84,7 +124,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: watchdog
-        image: ghcr.io/nulldoot2k/vault-watchdogs/controller:0.1.0
+        image: ghcr.io/nulldoot2k/vault-watchdogs/controller:v0.1.0
         imagePullPolicy: IfNotPresent
         env:
         - name: POD_NAME
@@ -97,16 +137,42 @@ spec:
               fieldPath: metadata.namespace
         - name: WATCHDOG_NAMESPACE
           value: "vault"
+        - name: VAULT_LABEL_SELECTOR
+          value: "app.kubernetes.io/name=vault"
+        - name: VAULT_STATEFULSET
+          value: "vault"
         - name: VAULT_SERVICE
           value: "vault-active"
+        - name: VAULT_SCHEME
+          value: "http"
+        - name: VAULT_PORT
+          value: "8200"
         - name: WATCHDOG_INTERVAL_SECONDS
           value: "10"
-        - name: AUTO_UNSEAL
-          value: "false"
-        - name: ALLOW_POD_DELETE
-          value: "false"
-        - name: MAX_REMEDIATIONS_PER_HOUR
-          value: "3"
+        - name: HEALTH_PORT
+          value: "8080"
+        - name: WATCHDOG_MODE
+          value: "observe"
+        ports:
+        - name: health
+          containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: health
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: health
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
         resources:
           requests:
             cpu: 10m

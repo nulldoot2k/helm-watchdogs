@@ -1,0 +1,51 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: vault-watchdogs
+  namespace: {{ .Values.vault.namespace }}
+rules:
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["apps"]
+  resources: ["statefulsets"]
+  verbs: ["get", "list"]
+- apiGroups: [""]
+  resources: ["persistentvolumeclaims"]
+  verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: vault-watchdogs
+  namespace: {{ .Values.vault.namespace }}
+subjects:
+- kind: ServiceAccount
+  name: vault-watchdogs
+  namespace: {{ .Release.Namespace }}
+roleRef:
+  kind: Role
+  name: vault-watchdogs
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: vault-watchdogs-node-reader
+rules:
+- apiGroups: [""]
+  resources: ["nodes"]
+  verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: vault-watchdogs-node-reader
+subjects:
+- kind: ServiceAccount
+  name: vault-watchdogs
+  namespace: {{ .Release.Namespace }}
+roleRef:
+  kind: ClusterRole
+  name: vault-watchdogs-node-reader
+  apiGroup: rbac.authorization.k8s.io

@@ -1,18 +1,12 @@
 # Watchdogs source tree
 
-This directory contains product source code only. Lab setup, Helm packaging,
-Vault examples, and deployment scripts remain outside this directory.
+This directory contains the controller source. Helm packaging, Vault examples,
+and integration tests remain outside this directory.
 
 ```text
 src/watchdogs/
-├── controller/        reconciliation and leader election
-├── key-service/       native key and cryptographic operations
-├── seal-integration/  Vault Watchdogs seal integration
-├── storage/           database repositories and migrations
-├── api/               public API and authentication
-└── ui/                optional operations UI
+└── controller/        observation, health, metrics and leader election
 ```
 
-The current controller is the first prototype. The other packages are reserved
-for the native Watchdogs implementation and must not be replaced by Transit,
-KMS, HSM, or Kubernetes Secret adapters.
+The controller is intentionally observe-only in `v0.1.0`. It does not receive
+raw unseal material and does not mutate Vault resources.

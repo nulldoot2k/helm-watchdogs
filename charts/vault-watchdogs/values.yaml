@@ -1,14 +1,20 @@
 image:
   repository: ghcr.io/nulldoot2k/vault-watchdogs/controller
-  tag: 0.1.0
+  tag: v0.1.0
   pullPolicy: IfNotPresent
 vault:
   namespace: vault
   service: vault-active
+  statefulSet: vault
+  labelSelector: app.kubernetes.io/name=vault
+  scheme: http
+  port: 8200
 watchdog:
   replicas: 2
   intervalSeconds: 10
-  autoUnseal: false
-  allowPodDelete: false
-  maxRemediationsPerHour: 3
-  secretName: ""
+  healthPort: 8080
+  mode: observe
+keyProvider:
+  url: ""
+  tokenSecretName: ""
+  caSecretName: ""

@@ -33,18 +33,21 @@ jobs:
           tags: |
             ghcr.io/${{ env.OWNER }}/vault-watchdogs/controller:${{ env.VERSION }}
             ghcr.io/${{ env.OWNER }}/vault-watchdogs/controller:latest
-      - name: Set chart version
+      - name: Set chart version and image
         run: |
-          sed -i "s/^version:.*/version: ${VERSION#v}/" charts/vault-watchdogs/Chart.yaml
-          sed -i "s/^appVersion:.*/appVersion: \"${VERSION#v}\"/" charts/vault-watchdogs/Chart.yaml
-          sed -i "s#tag: .*#tag: ${VERSION}#" charts/vault-watchdogs/values.yaml
+          VERSION_NUMBER="${VERSION#v}"
+          IMAGE_OWNER="${OWNER,,}"
+          sed -i "s/^version:.*/version: ${VERSION_NUMBER}/" charts/vault-watchdogs/Chart.yaml
+          sed -i "s/^appVersion:.*/appVersion: \"${VERSION_NUMBER}\"/" charts/vault-watchdogs/Chart.yaml
+          sed -i "s#^  repository:.*#  repository: ghcr.io/${IMAGE_OWNER}/vault-watchdogs/controller#" charts/vault-watchdogs/values.yaml
+          sed -i "s#^  tag:.*#  tag: ${VERSION}#" charts/vault-watchdogs/values.yaml
       - name: Package chart and render manifest
         run: |
           mkdir -p dist
           helm lint charts/vault-watchdogs
           helm package charts/vault-watchdogs --destination dist
           helm template vault-watchdogs charts/vault-watchdogs -n vault-watchdogs > dist/install.yaml
-          sha256sum dist/* > dist/SHA256SUMS
+          sha256sum dist/install.yaml > dist/SHA256SUMS
       - name: Publish chart to GHCR OCI
         run: helm push dist/vault-watchdogs-*.tgz oci://ghcr.io/${OWNER}/vault-watchdogs
       - name: Create GitHub release
@@ -53,7 +56,6 @@ jobs:
           files: |
             dist/install.yaml
             dist/SHA256SUMS
-            dist/vault-watchdogs-*.tgz
       - name: Publish classic Helm repository for helm repo add
         uses: helm/chart-releaser-action@v1.7.0
         env:

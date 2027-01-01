@@ -1,44 +1,36 @@
 # Vault Watchdogs
 
-Vault Watchdogs is an independent key, seal, monitoring, and intelligent
-recovery platform for HashiCorp Vault.
+Vault Watchdogs is a lightweight Kubernetes controller for operating HashiCorp
+Vault safely. The current `v0.1.0` release observes an existing Vault cluster,
+reports health and seal state, inventories Raft pods and PVCs, and exposes
+health and metrics endpoints.
 
-It works like a smart operations guardian: it watches Vault continuously,
-understands the context of an incident, chooses the smallest safe action,
-verifies recovery, and records what happened.
+It is deliberately non-destructive: it does not receive unseal keys, delete
+Vault resources, or mutate Vault state. Vault remains the system of record and
+Watchdogs can be installed and removed independently.
 
-## What it provides
+## Current capabilities
 
-- Native key and seal management
-- Cryptographic operations and key lifecycle management
-- Vault, Raft, pod, node, and PVC monitoring
-- Automatic incident correlation
-- Safe auto-unseal and recovery workflows
-- Quorum protection and data-safety checks
-- Policy-driven remediation
-- Audit history, API, and optional UI
-- Helm and Kubernetes manifest installation
+- Vault pod, seal-status, node, Raft and PVC observation
+- Kubernetes Lease leader election for multiple replicas
+- Health and readiness probes plus Prometheus-compatible metrics
+- Least-privilege Kubernetes RBAC
+- External key-provider integration boundary for a future managed mode
+- Helm chart and rendered Kubernetes manifest installation
 
-Watchdogs is designed to be lightweight, explainable, and careful around
-running services and persistent data.
+The current release is an operations observer. It is not an AWS KMS, Vault
+Transit, HSM, or native Vault seal replacement. Managed recovery and key
+operations are tracked separately and are not enabled by this release.
 
-## Watchdogs compared with KMS and Transit
+## Supported installation
 
-| Capability | AWS KMS | Vault Transit | Vault Watchdogs |
-| --- | --- | --- | --- |
-| Key management | Yes | Yes | Yes |
-| Cryptographic operations | Yes | Yes | Yes |
-| Vault seal support | External service | Transit seal | Native Watchdogs seal |
-| Vault monitoring | No | No | Yes |
-| Raft and PVC awareness | No | No | Yes |
-| Incident correlation | No | No | Yes |
-| Automatic safe recovery | No | No | Yes |
-| Policy-based remediation | Limited | Limited | Core capability |
-| Data-safety verification | No | No | Core capability |
+The current released controller is an observe-only Kubernetes deployment. It
+discovers Vault pods, reads seal status, and records structured logs. It does
+not require unseal keys and does not delete pods or PVCs by default.
 
-KMS and Transit focus on cryptographic services. Watchdogs combines that role
-with continuous Vault operations and intelligent recovery. Watchdogs is
-standalone and does not require AWS KMS, Transit, or HSM.
+The Vault installation must already exist. By default Watchdogs looks for Vault
+pods in namespace `vault` and service `vault-active`; override these values for
+another installation.
 
 ## Install with Helm
 
@@ -47,17 +39,35 @@ helm repo add vault-watchdogs \
   https://nulldoot2k.github.io/helm-watchdogs
 helm repo update
 
+helm show values vault-watchdogs/vault-watchdogs > values.yaml
+# Edit values.yaml when the Vault installation is non-standard.
+
 helm install vault-watchdogs \
   vault-watchdogs/vault-watchdogs \
+  --version 0.1.0 \
   --namespace vault-watchdogs \
-  --create-namespace
+  --create-namespace \
+  --values values.yaml \
+  --wait
+```
+
+## Verification environment
+
+The disposable Kind environment and integration tests are in [`test/`](test/).
+They verify the supported observer contract; generated test keys must never be
+used for a real cluster.
+
+```bash
+bash test/k8s/scripts/up.sh
+bash test/k8s/scripts/init-vault.sh
+bash test/test/run.sh healthy
 ```
 
 ## Install with a Kubernetes manifest
 
 ```bash
 kubectl apply -f \
-  https://raw.githubusercontent.com/nulldoot2k/helm-watchdogs/main/deploy/install.yaml
+  https://github.com/nulldoot2k/helm-watchdogs/releases/download/v0.1.0/install.yaml
 ```
 
 ## Upgrade
@@ -79,11 +89,11 @@ helm uninstall vault-watchdogs \
 Uninstalling Watchdogs removes Watchdogs resources only. It does not delete
 Vault data, Vault PVCs, or the Vault namespace.
 
-## Project status
+## Roadmap
 
-Vault Watchdogs is under active development. Releases will be published only
-after the key service, seal integration, recovery engine, migration workflows,
-and data-safety tests pass the release gate.
+Managed recovery, native key/seal operations, migration workflows, and a
+durable audit plane require additional security design and independent tests.
+They are not part of `v0.1.0` and must not be enabled by changing values.
 
 For architecture, security, migration, and installation details, see the
-[documentation](docs/).
+[documentation](docs/), including the [Helm installation guide](docs/helm-installation.md).

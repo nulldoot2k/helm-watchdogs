@@ -1,22 +1,56 @@
 #!/usr/bin/env python3
 import json
 import os
+import signal
 import ssl
+import threading
 import time
 from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import quote
 import urllib.error
 import urllib.request
+from provider import configured_provider, KeyProviderError
+
+
+def integer_env(name, default, minimum=1):
+    try:
+        value = int(os.getenv(name, str(default)))
+    except ValueError as exc:
+        raise SystemExit(f"{name} must be an integer") from exc
+    if value < minimum:
+        raise SystemExit(f"{name} must be >= {minimum}")
+    return value
 
 
 NS = os.getenv("WATCHDOG_NAMESPACE", "vault")
+VAULT_LABEL_SELECTOR = os.getenv("VAULT_LABEL_SELECTOR", "app.kubernetes.io/name=vault")
+VAULT_STATEFULSET = os.getenv("VAULT_STATEFULSET", "vault")
 LEASE_NS = os.getenv("LEASE_NAMESPACE", os.getenv("POD_NAMESPACE", "vault-watchdogs"))
 POD_NAME = os.getenv("POD_NAME", "unknown")
 LEASE_NAME = os.getenv("LEASE_NAME", "vault-watchdogs-leader")
 VAULT_SERVICE = os.getenv("VAULT_SERVICE", "vault-active")
-INTERVAL = int(os.getenv("WATCHDOG_INTERVAL_SECONDS", "10"))
-AUTO_UNSEAL = os.getenv("AUTO_UNSEAL", "true").lower() == "true"
-ALLOW_POD_DELETE = os.getenv("ALLOW_POD_DELETE", "false").lower() == "true"
-MAX_REMEDIATIONS = int(os.getenv("MAX_REMEDIATIONS_PER_HOUR", "3"))
+VAULT_SCHEME = os.getenv("VAULT_SCHEME", "http").lower()
+VAULT_PORT = integer_env("VAULT_PORT", 8200)
+INTERVAL = integer_env("WATCHDOG_INTERVAL_SECONDS", 10)
+HEALTH_PORT = integer_env("HEALTH_PORT", 8080)
+MODE = os.getenv("WATCHDOG_MODE", "observe").lower()
+KEY_PROVIDER = configured_provider()
+AUTO_UNSEAL = os.getenv("AUTO_UNSEAL", "false").lower() == "true"
+STOP = threading.Event()
+state_lock = threading.Lock()
+last_success = 0.0
+last_error = ""
+last_pod_count = 0
+
+if VAULT_SCHEME not in {"http", "https"}:
+    raise SystemExit("VAULT_SCHEME must be http or https")
+if MODE not in {"observe", "assist", "managed"}:
+    raise SystemExit("WATCHDOG_MODE must be observe, assist, or managed")
+if AUTO_UNSEAL:
+    raise SystemExit(
+        "AUTO_UNSEAL is not supported in the Observer release; use a future key-service release"
+    )
 
 
 def log(event, **fields):
@@ -32,7 +66,8 @@ def request(url, method="GET", body=None, headers=None, context=None):
 
 
 def kube(path, method="GET", body=None):
-    token = open("/var/run/secrets/kubernetes.io/serviceaccount/token").read().strip()
+    with open("/var/run/secrets/kubernetes.io/serviceaccount/token", encoding="utf-8") as token_file:
+        token = token_file.read().strip()
     ca = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
     context = ssl.create_default_context(cafile=ca)
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
@@ -40,34 +75,58 @@ def kube(path, method="GET", body=None):
     return result
 
 
+def record_progress(error=""):
+    global last_success, last_error
+    with state_lock:
+        last_success = time.time()
+        last_error = error
+
+
 def leader_check():
-    path = f"/apis/coordination.k8s.io/v1/namespaces/{LEASE_NS}/leases/{LEASE_NAME}"
+    path = (
+        f"/apis/coordination.k8s.io/v1/namespaces/{quote(LEASE_NS, safe='')}"
+        f"/leases/{quote(LEASE_NAME, safe='')}"
+    )
     now = time.time()
     now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     desired = {
         "apiVersion": "coordination.k8s.io/v1",
         "kind": "Lease",
         "metadata": {"name": LEASE_NAME, "namespace": LEASE_NS},
-        "spec": {"holderIdentity": POD_NAME, "leaseDurationSeconds": 30,
-                 "renewTime": now_iso, "acquireTime": now_iso,
-                 "leaderTransitions": 0},
+        "spec": {
+            "holderIdentity": POD_NAME,
+            "leaseDurationSeconds": 30,
+            "renewTime": now_iso,
+            "acquireTime": now_iso,
+            "leaderTransitions": 0,
+        },
     }
     try:
         lease = kube(path)
+        record_progress()
     except urllib.error.HTTPError as exc:
         if exc.code != 404:
+            record_progress(str(exc))
             log("lease_read_failed", pod=POD_NAME, status=exc.code)
             return False
         try:
-            kube(f"/apis/coordination.k8s.io/v1/namespaces/{LEASE_NS}/leases", "POST", desired)
+            kube(
+                f"/apis/coordination.k8s.io/v1/namespaces/{quote(LEASE_NS, safe='')}/leases",
+                "POST",
+                desired,
+            )
+            record_progress()
             log("leadership_acquired", pod=POD_NAME)
             return True
         except Exception as create_exc:
+            record_progress(str(create_exc))
             log("lease_create_failed", pod=POD_NAME, error=str(create_exc))
             return False
     except Exception as exc:
+        record_progress(str(exc))
         log("lease_read_failed", pod=POD_NAME, error=str(exc))
         return False
+
     spec = lease.get("spec", {})
     holder = spec.get("holderIdentity")
     renew = spec.get("renewTime")
@@ -79,78 +138,174 @@ def leader_check():
     if holder not in (None, POD_NAME) and not expired:
         return False
     desired["metadata"]["resourceVersion"] = lease["metadata"].get("resourceVersion")
-    desired["spec"]["leaderTransitions"] = int(spec.get("leaderTransitions", 0)) + (0 if holder == POD_NAME else 1)
+    desired["spec"]["leaderTransitions"] = int(spec.get("leaderTransitions", 0)) + (
+        0 if holder == POD_NAME else 1
+    )
     if holder == POD_NAME:
-        desired["spec"]["acquireTime"] = spec.get("acquireTime", str(now))
+        desired["spec"]["acquireTime"] = spec.get("acquireTime", now_iso)
     try:
         kube(path, "PUT", desired)
+        record_progress()
         if holder != POD_NAME:
             log("leadership_acquired", pod=POD_NAME)
         return True
     except Exception as update_exc:
+        record_progress(str(update_exc))
         log("lease_update_failed", pod=POD_NAME, error=str(update_exc))
         return False
 
 
 def vault_status(pod_ip):
+    context = ssl.create_default_context() if VAULT_SCHEME == "https" else None
     try:
-        _, result = request(f"http://{pod_ip}:8200/v1/sys/seal-status")
+        _, result = request(
+            f"{VAULT_SCHEME}://{pod_ip}:{VAULT_PORT}/v1/sys/seal-status",
+            context=context,
+        )
         return result
     except Exception as exc:
         return {"error": str(exc)}
 
 
-def unseal(pod_ip, keys):
-    progress = None
-    for key in keys:
-        try:
-            _, result = request(f"http://{pod_ip}:8200/v1/sys/unseal", "PUT", {"key": key})
-            progress = result
-            if not result.get("sealed", True):
-                return result
-        except Exception as exc:
-            log("unseal_failed", pod_ip=pod_ip, error=str(exc))
-            return progress or {"sealed": True}
-    return progress or {"sealed": True}
+def node_status(node_name):
+    if not node_name:
+        return {"name": "", "ready": None}
+    try:
+        node = kube(f"/api/v1/nodes/{quote(node_name, safe='')}")
+        conditions = node.get("status", {}).get("conditions", [])
+        ready = next((item.get("status") == "True" for item in conditions if item.get("type") == "Ready"), None)
+        return {"name": node_name, "ready": ready}
+    except Exception as exc:
+        return {"name": node_name, "error": str(exc)}
+
+
+def pvc_status(claim_name):
+    if not claim_name:
+        return {"name": "", "phase": None}
+    try:
+        pvc = kube(f"/api/v1/namespaces/{quote(NS, safe='')}/persistentvolumeclaims/{quote(claim_name, safe='')}")
+        return {
+            "name": claim_name,
+            "uid": pvc.get("metadata", {}).get("uid"),
+            "phase": pvc.get("status", {}).get("phase"),
+            "storage_class": pvc.get("spec", {}).get("storageClassName"),
+        }
+    except Exception as exc:
+        return {"name": claim_name, "error": str(exc)}
+
+
+def pod_inventory(pod):
+    volumes = pod.get("spec", {}).get("volumes", [])
+    pvcs = [item.get("persistentVolumeClaim", {}).get("claimName") for item in volumes]
+    pvcs = [claim for claim in pvcs if claim]
+    return {
+        "pod": pod.get("metadata", {}).get("name"),
+        "node": node_status(pod.get("spec", {}).get("nodeName")),
+        "pvcs": [pvc_status(claim) for claim in pvcs],
+    }
+
+
+def reconcile():
+    global last_success, last_error, last_pod_count
+    if not leader_check():
+        return
+    pods = kube(
+        f"/api/v1/namespaces/{quote(NS, safe='')}/pods"
+        f"?labelSelector={quote(VAULT_LABEL_SELECTOR, safe='=,')}"
+    )
+    items = pods.get("items", [])
+    running = 0
+    status_errors = []
+    for pod in items:
+        name = pod["metadata"]["name"]
+        phase = pod.get("status", {}).get("phase")
+        ip = pod.get("status", {}).get("podIP")
+        if phase == "Running" and ip:
+            running += 1
+            status = vault_status(ip)
+            if status.get("error"):
+                status_errors.append(f"{name}: {status['error']}")
+            inventory = pod_inventory(pod)
+            log(
+                "pod_status",
+                pod=name,
+                phase=phase,
+                sealed=status.get("sealed"),
+                initialized=status.get("initialized"),
+                status_error=status.get("error"),
+            )
+            log("pod_inventory", **inventory)
+        else:
+            log("pod_not_ready", pod=name, phase=phase)
+    if running == 0:
+        log("cluster_not_ready")
+        status_errors.append("no running Vault pods")
+    with state_lock:
+        last_pod_count = len(items)
+        last_error = "; ".join(status_errors)
+
+
+class HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        with state_lock:
+            age = time.time() - last_success if last_success else None
+            error = last_error
+            pod_count = last_pod_count
+        if self.path == "/healthz":
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"ok\n")
+            return
+        if self.path == "/readyz":
+            ready = age is not None and age <= max(INTERVAL * 3, 30) and not error
+            self.send_response(200 if ready else 503)
+            self.end_headers()
+            self.wfile.write(("ready\n" if ready else "not ready\n").encode())
+            return
+        if self.path == "/metrics":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; version=0.0.4")
+            self.end_headers()
+            self.wfile.write(f"watchdogs_observed_pods {pod_count}\n".encode())
+            return
+        self.send_response(404)
+        self.end_headers()
+
+    def log_message(self, *_args):
+        return
+
+
+def handle_signal(signum, _frame):
+    log("stopping", signal=signum)
+    STOP.set()
 
 
 def main():
-    keys = [os.getenv(f"VAULT_UNSEAL_KEY_{i}") for i in range(1, 4)]
-    keys = [key for key in keys if key]
-    if AUTO_UNSEAL and len(keys) < 3:
-        raise SystemExit("AUTO_UNSEAL requires VAULT_UNSEAL_KEY_1..3")
-    remediation_count = 0
-    window_started = time.time()
-    log("started", namespace=NS, interval=INTERVAL, auto_unseal=AUTO_UNSEAL,
-        allow_pod_delete=ALLOW_POD_DELETE)
-    while True:
+    global last_error
+    signal.signal(signal.SIGTERM, handle_signal)
+    signal.signal(signal.SIGINT, handle_signal)
+    health_server = ThreadingHTTPServer(("0.0.0.0", HEALTH_PORT), HealthHandler)
+    threading.Thread(target=health_server.serve_forever, daemon=True).start()
+    log(
+        "started",
+        namespace=NS,
+        interval=INTERVAL,
+        vault_service=VAULT_SERVICE,
+        vault_scheme=VAULT_SCHEME,
+        health_port=HEALTH_PORT,
+        mode=MODE,
+        vault_statefulset=VAULT_STATEFULSET,
+        key_provider=bool(KEY_PROVIDER),
+    )
+    while not STOP.is_set():
         try:
-            if not leader_check():
-                time.sleep(INTERVAL)
-                continue
-            pods = kube(f"/api/v1/namespaces/{NS}/pods?labelSelector=app.kubernetes.io/name=vault")
-            ready = 0
-            for pod in pods.get("items", []):
-                name = pod["metadata"]["name"]
-                phase = pod.get("status", {}).get("phase")
-                ip = pod.get("status", {}).get("podIP")
-                if phase == "Running" and ip:
-                    ready += 1
-                    status = vault_status(ip)
-                    if status.get("sealed") and AUTO_UNSEAL:
-                        log("sealed_detected", pod=name)
-                        status = unseal(ip, keys)
-                        log("unseal_result", pod=name, sealed=status.get("sealed"), progress=status.get("progress"))
-                    log("pod_status", pod=name, phase=phase, sealed=status.get("sealed"), initialized=status.get("initialized"))
-                else:
-                    log("pod_not_ready", pod=name, phase=phase)
-            if ready == 0:
-                log("cluster_not_ready")
-            if time.time() - window_started >= 3600:
-                remediation_count, window_started = 0, time.time()
+            reconcile()
         except Exception as exc:
+            with state_lock:
+                last_error = str(exc)
             log("reconcile_failed", error=str(exc))
-        time.sleep(INTERVAL)
+        STOP.wait(INTERVAL)
+    health_server.shutdown()
 
 
 if __name__ == "__main__":

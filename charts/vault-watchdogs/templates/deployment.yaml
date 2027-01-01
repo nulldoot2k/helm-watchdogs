@@ -1,60 +1,3 @@
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: vault-watchdogs
-  namespace: {{ .Release.Namespace }}
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: vault-watchdogs
-  namespace: {{ .Values.vault.namespace }}
-rules:
-- apiGroups: [""]
-  resources: ["pods"]
-  verbs: ["get", "list", "watch"]
-- apiGroups: ["apps"]
-  resources: ["statefulsets"]
-  verbs: ["get", "list"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: vault-watchdogs
-  namespace: {{ .Values.vault.namespace }}
-subjects:
-- kind: ServiceAccount
-  name: vault-watchdogs
-  namespace: {{ .Release.Namespace }}
-roleRef:
-  kind: Role
-  name: vault-watchdogs
-  apiGroup: rbac.authorization.k8s.io
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: vault-watchdogs-leader
-  namespace: {{ .Release.Namespace }}
-rules:
-- apiGroups: ["coordination.k8s.io"]
-  resources: ["leases"]
-  verbs: ["get", "create", "update", "patch"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: vault-watchdogs-leader
-  namespace: {{ .Release.Namespace }}
-subjects:
-- kind: ServiceAccount
-  name: vault-watchdogs
-  namespace: {{ .Release.Namespace }}
-roleRef:
-  kind: Role
-  name: vault-watchdogs-leader
-  apiGroup: rbac.authorization.k8s.io
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -92,20 +35,66 @@ spec:
               fieldPath: metadata.namespace
         - name: WATCHDOG_NAMESPACE
           value: {{ .Values.vault.namespace | quote }}
+        - name: VAULT_LABEL_SELECTOR
+          value: {{ .Values.vault.labelSelector | quote }}
+        - name: VAULT_STATEFULSET
+          value: {{ .Values.vault.statefulSet | quote }}
         - name: VAULT_SERVICE
           value: {{ .Values.vault.service | quote }}
+        - name: VAULT_SCHEME
+          value: {{ .Values.vault.scheme | quote }}
+        - name: VAULT_PORT
+          value: {{ .Values.vault.port | quote }}
         - name: WATCHDOG_INTERVAL_SECONDS
           value: {{ .Values.watchdog.intervalSeconds | quote }}
-        - name: AUTO_UNSEAL
-          value: {{ .Values.watchdog.autoUnseal | quote }}
-        - name: ALLOW_POD_DELETE
-          value: {{ .Values.watchdog.allowPodDelete | quote }}
-        - name: MAX_REMEDIATIONS_PER_HOUR
-          value: {{ .Values.watchdog.maxRemediationsPerHour | quote }}
-        {{- if .Values.watchdog.secretName }}
-        envFrom:
-        - secretRef:
-            name: {{ .Values.watchdog.secretName }}
+        - name: HEALTH_PORT
+          value: {{ .Values.watchdog.healthPort | quote }}
+        - name: WATCHDOG_MODE
+          value: {{ .Values.watchdog.mode | quote }}
+        {{- if .Values.keyProvider.url }}
+        - name: KEY_PROVIDER_URL
+          value: {{ .Values.keyProvider.url | quote }}
+        {{- end }}
+        {{- if .Values.keyProvider.tokenSecretName }}
+        - name: KEY_PROVIDER_TOKEN_FILE
+          value: /var/run/watchdogs/key-provider/token
+        {{- end }}
+        {{- if .Values.keyProvider.caSecretName }}
+        - name: KEY_PROVIDER_CA_FILE
+          value: /var/run/watchdogs/key-provider-ca/ca.crt
+        {{- end }}
+        ports:
+        - name: health
+          containerPort: {{ .Values.watchdog.healthPort }}
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: health
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: health
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        {{- if or .Values.keyProvider.tokenSecretName .Values.keyProvider.caSecretName }}
+        volumeMounts:
+        {{- if .Values.keyProvider.tokenSecretName }}
+        - name: key-provider-token
+          mountPath: /var/run/watchdogs/key-provider
+          readOnly: true
+        {{- end }}
+        {{- if .Values.keyProvider.caSecretName }}
+        - name: key-provider-ca
+          mountPath: /var/run/watchdogs/key-provider-ca
+          readOnly: true
+        {{- end }}
         {{- end }}
         resources:
           requests:
@@ -114,3 +103,22 @@ spec:
           limits:
             cpu: 100m
             memory: 128Mi
+      {{- if or .Values.keyProvider.tokenSecretName .Values.keyProvider.caSecretName }}
+      volumes:
+      {{- if .Values.keyProvider.tokenSecretName }}
+      - name: key-provider-token
+        secret:
+          secretName: {{ .Values.keyProvider.tokenSecretName }}
+          items:
+          - key: token
+            path: token
+      {{- end }}
+      {{- if .Values.keyProvider.caSecretName }}
+      - name: key-provider-ca
+        secret:
+          secretName: {{ .Values.keyProvider.caSecretName }}
+          items:
+          - key: ca.crt
+            path: ca.crt
+      {{- end }}
+      {{- end }}

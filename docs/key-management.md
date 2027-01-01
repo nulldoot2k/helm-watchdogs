@@ -1,4 +1,8 @@
-# Native key management design
+# Future key-management design
+
+This document is a design note only. It is not implemented or included in
+`v0.1.0`. The current release is observe-only and does not store or manage
+Vault key material.
 
 ## Goal
 

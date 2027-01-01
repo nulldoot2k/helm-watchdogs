@@ -24,3 +24,6 @@ artifacts/
 *.kubeconfig
 *.secret.yaml
 *.secrets.yaml
+.DS_Store
+test/k8s/.lab/*
+!test/k8s/.lab/.gitkeep

@@ -1,6 +1,9 @@
 # Installing Vault Watchdogs
 
 This document is for users installing the released `vault-watchdogs` product.
+The current release provides observe-only Vault monitoring. Auto-unseal,
+destructive recovery, native key management, and the Watchdogs seal are not
+enabled by this installation contract yet.
 
 ## Helm installation
 
@@ -14,7 +17,7 @@ helm repo update
 helm install watchdogs \
   vault-watchdogs/vault-watchdogs \
   --version 0.1.0 \
-  --namespace watchdogs \
+  --namespace vault-watchdogs \
   --create-namespace
 ```
 
@@ -24,7 +27,7 @@ The same chart is also published as an OCI artifact:
 helm install watchdogs \
   oci://ghcr.io/nulldoot2k/vault-watchdogs/vault-watchdogs \
   --version 0.1.0 \
-  --namespace watchdogs \
+  --namespace vault-watchdogs \
   --create-namespace
 ```
 
@@ -34,7 +37,7 @@ Use a values file only for deployment-specific settings:
 helm install watchdogs \
   vault-watchdogs/vault-watchdogs \
   --version 0.1.0 \
-  --namespace watchdogs \
+  --namespace vault-watchdogs \
   --create-namespace \
   -f watchdogs-values.yaml
 ```
@@ -48,7 +51,7 @@ Each release publishes a rendered, versioned manifest:
 
 ```bash
 kubectl apply -f \
-  https://raw.githubusercontent.com/nulldoot2k/helm-watchdogs/main/deploy/install.yaml
+  https://github.com/nulldoot2k/helm-watchdogs/releases/download/v0.1.0/install.yaml
 ```
 
 The manifest creates Watchdogs resources only. It does not delete Vault pods,
@@ -61,7 +64,7 @@ For contributors testing a checkout:
 ```bash
 helm lint charts/vault-watchdogs
 helm install watchdogs ./charts/vault-watchdogs \
-  --namespace watchdogs \
+  --namespace vault-watchdogs \
   --create-namespace
 ```
 
@@ -71,9 +74,9 @@ helm install watchdogs ./charts/vault-watchdogs \
 helm upgrade watchdogs \
   vault-watchdogs/vault-watchdogs \
   --version 0.2.0 \
-  --namespace watchdogs
+  --namespace vault-watchdogs
 
-helm uninstall watchdogs --namespace watchdogs
+helm uninstall watchdogs --namespace vault-watchdogs
 ```
 
 Uninstall removes Watchdogs resources only. Vault data and PVCs are not part of
