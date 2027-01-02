@@ -7,7 +7,7 @@ injector:
 
 server:
   enabled: true
-  affinity: {}
+  affinity: ""
   resources:
     requests:
       cpu: 50m

@@ -6,7 +6,7 @@ The project will eventually be released as the community product
 `watchdogs`. The public name, chart name, image names, documentation, and
 release artifacts must use `watchdogs` consistently.
 
-The `v0.2.1` release may be distributed only after the observer and managed
+The `v0.2.2` release may be distributed only after the observer and managed
 seal E2E gates pass. It is a Transit-compatible seal provider, not an HSM.
 
 ## Gate status (current audit)

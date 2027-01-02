@@ -1,7 +1,7 @@
 # Vault Watchdogs
 
 Vault Watchdogs is a lightweight Kubernetes controller for operating HashiCorp
-Vault safely. The current `v0.2.1` candidate observes an existing Vault
+Vault safely. The current `v0.2.2` candidate observes an existing Vault
 cluster, exposes health and metrics, and can provide a narrowly scoped
 Transit-compatible seal endpoint for Vault auto-unseal.
 
@@ -45,7 +45,7 @@ helm show values watchdogs/watchdogs > values.yaml
 
 helm install watchdogs \
   watchdogs/watchdogs \
-  --version 0.2.1 \
+  --version 0.2.2 \
   --namespace watchdogs \
   --create-namespace \
   --values values.yaml \
@@ -68,7 +68,7 @@ bash test/test/run.sh healthy
 
 ```bash
 kubectl apply -f \
-  https://github.com/nulldoot2k/watchdogs/releases/download/v0.2.1/install.yaml
+  https://github.com/nulldoot2k/watchdogs/releases/download/v0.2.2/install.yaml
 ```
 
 ## Upgrade
