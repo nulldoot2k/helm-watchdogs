@@ -319,8 +319,10 @@ class HealthHandler(BaseHTTPRequestHandler):
             self.wfile.write(b"ok\n")
             return
         if self.path == "/readyz":
+            # Stay ready while Vault is unhealthy so the watchdog can continue
+            # reporting the incident instead of being removed from service.
             ready = ROLE != "controller" or (
-                age is not None and age <= max(INTERVAL * 3, 30) and not error
+                age is not None and age <= max(INTERVAL * 3, 30)
             )
             self.send_response(200 if ready else 503)
             self.end_headers()

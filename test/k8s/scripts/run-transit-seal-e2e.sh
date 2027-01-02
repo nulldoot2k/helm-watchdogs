@@ -69,6 +69,26 @@ fi
 mv "$init_output" /tmp/watchdogs-seal-init.json
 rm -f "$init_error"
 
+wait_for_unsealed() {
+  for _ in $(seq 1 90); do
+    all_ready=true
+    for pod in "$SEAL_RELEASE-0" "$SEAL_RELEASE-1" "$SEAL_RELEASE-2"; do
+      status_json="$(kubectl_cmd -n "$SEAL_NAMESPACE" exec "$pod" -- \
+        env VAULT_ADDR=http://127.0.0.1:8200 vault status -format=json 2>/dev/null || true)"
+      if ! jq -e '.initialized == true and .sealed == false' >/dev/null <<<"$status_json"; then
+        all_ready=false
+        break
+      fi
+    done
+    [[ "$all_ready" == true ]] && return 0
+    sleep 2
+  done
+  echo "managed-seal Vault did not become initialized and unsealed" >&2
+  return 1
+}
+
+wait_for_unsealed
+
 for pod in "$SEAL_RELEASE-1" "$SEAL_RELEASE-2"; do
   joined=false
   for _ in $(seq 1 30); do
@@ -92,9 +112,7 @@ done
 for pod in "$SEAL_RELEASE-0" "$SEAL_RELEASE-1" "$SEAL_RELEASE-2"; do
   kubectl_cmd -n "$SEAL_NAMESPACE" delete pod "$pod" --wait=false >/dev/null
   kubectl_cmd -n "$SEAL_NAMESPACE" wait pod "$pod" --for=condition=Ready --timeout=180s >/dev/null
-  status_json="$(kubectl_cmd -n "$SEAL_NAMESPACE" exec "$pod" -- \
-    env VAULT_ADDR=http://127.0.0.1:8200 vault status -format=json)"
-  jq -e '.initialized == true and .sealed == false' >/dev/null <<<"$status_json"
+  wait_for_unsealed
 done
 
 echo "PASS managed Transit-compatible seal E2E: init, 3-node Raft, and sequential restart recovery"
