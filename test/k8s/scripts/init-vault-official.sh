@@ -17,6 +17,7 @@ kubectl --context "$CONTEXT" -n "$VAULT_NAMESPACE" wait \
 status_json="$(kubectl --context "$CONTEXT" -n "$VAULT_NAMESPACE" exec "$VAULT_RELEASE-0" -- \
   env VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/vault/userconfig/vault-tls/ca.crt \
   vault status -format=json 2>&1 || true)"
+status_json="$(printf '%s\n' "$status_json" | sed -n '/^{/,/^}/p')"
 initialized="$(printf '%s\n' "$status_json" | jq -r '.initialized // empty' 2>/dev/null || true)"
 if [[ -z "$initialized" ]]; then
   echo "Vault status did not return JSON" >&2
