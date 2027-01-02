@@ -1,0 +1,17 @@
+# Merge this into the client's existing Vault Helm values. Never put tokens or
+# Shamir shares in this file.
+server:
+  ha:
+    raft:
+      config: |
+        seal "transit" {
+          address         = "http://watchdogs.watchdogs.svc:8080"
+          token           = "env://VAULT_TRANSIT_SEAL_TOKEN"
+          key_name        = "watchdogs-seal"
+          mount_path      = "transit/"
+          disable_renewal = "true"
+        }
+  extraSecretEnvironmentVars:
+    - envName: VAULT_TRANSIT_SEAL_TOKEN
+      secretName: vault-watchdogs-transit-auth
+      secretKey: token

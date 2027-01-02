@@ -91,8 +91,7 @@ Vault data, Vault PVCs, or the Vault namespace.
 
 ## Seal migration
 
-For an existing Shamir Vault, use Watchdogs in observe-only mode. Shamir-to-Watchdogs
-seal migration is not yet a supported release operation. See the [Watchdogs Seal guide](docs/watchdogs-seal-migration.md).
+For an existing Shamir Vault, use the controlled [Watchdogs Seal migration guide](docs/watchdogs-seal-migration.md).
 For a new Vault, install Watchdogs first and configure the Watchdogs Seal
 profile before Vault initialization.
 
