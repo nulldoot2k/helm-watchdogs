@@ -96,6 +96,8 @@ jobs:
             deployment/watchdogs-controller --timeout=180s
       - name: Initialize Vault
         run: bash test/k8s/scripts/init-vault.sh
+      - name: Run managed seal E2E bootstrap
+        run: bash test/k8s/scripts/run-transit-seal-e2e.sh
       - name: Run observer integration suite
         run: bash test/test/run.sh suite
       - name: Run release gate

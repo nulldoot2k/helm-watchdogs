@@ -21,5 +21,5 @@ helm upgrade --install watchdogs "$ROOT_DIR/charts/watchdogs" \
   --set image.repository=watchdogs/controller --set image.tag=lab \
   --set image.pullPolicy=Never --set vault.namespace=vault \
   --set vault.service=vault-active
-kubectl --context "$CONTEXT" -n watchdogs rollout status deployment/watchdogs --timeout=180s
+kubectl --context "$CONTEXT" -n watchdogs rollout status deployment/watchdogs-controller --timeout=180s
 echo "Lab is ready. Run: bash test/k8s/scripts/init-vault.sh"
