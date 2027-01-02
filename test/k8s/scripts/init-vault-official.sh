@@ -78,6 +78,17 @@ printf '%s\n' "$root_token" > "$STATE_DIR/${VAULT_RELEASE}-root-token.txt"
 jq -r '.unseal_keys_b64[]' "$INIT_FILE" > "$STATE_DIR/${VAULT_RELEASE}-unseal-keys.txt"
 chmod 600 "$INIT_FILE" "$STATE_DIR/${VAULT_RELEASE}-root-token.txt" "$STATE_DIR/${VAULT_RELEASE}-unseal-keys.txt"
 
-kubectl --context "$CONTEXT" -n "$VAULT_NAMESPACE" exec "$VAULT_RELEASE-0" -- \
-  env VAULT_ADDR=https://$VAULT_RELEASE-active:8200 VAULT_SKIP_VERIFY=true VAULT_TOKEN="$root_token" \
-  vault operator raft list-peers
+last_peers_error=""
+for attempt in $(seq 1 30); do
+  if peers_output="$(kubectl --context "$CONTEXT" -n "$VAULT_NAMESPACE" exec "$VAULT_RELEASE-0" -- \
+    env VAULT_ADDR=https://$VAULT_RELEASE-active:8200 VAULT_SKIP_VERIFY=true VAULT_TOKEN="$root_token" \
+    vault operator raft list-peers 2>&1)"; then
+    printf '%s\n' "$peers_output"
+    exit 0
+  fi
+  last_peers_error="$peers_output"
+  sleep 2
+done
+echo "Vault Raft leader/service did not become reachable after initialization" >&2
+printf '%s\n' "$last_peers_error" >&2
+exit 1
