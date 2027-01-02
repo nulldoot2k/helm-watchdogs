@@ -52,16 +52,24 @@ unseal_if_needed "$VAULT_RELEASE-0"
 
 for pod in "$VAULT_RELEASE-1" "$VAULT_RELEASE-2"; do
   joined=false
+  leader_addr="https://${VAULT_RELEASE}-0.${VAULT_RELEASE}-internal.${VAULT_NAMESPACE}.svc:8200"
+  last_join_error=""
   for attempt in $(seq 1 30); do
-    if kubectl --context "$CONTEXT" -n "$VAULT_NAMESPACE" exec "$pod" -- \
-      env VAULT_ADDR=https://127.0.0.1:8200 VAULT_SKIP_VERIFY=true vault operator raft join \
-      "https://$VAULT_RELEASE-0.$VAULT_RELEASE-internal:8200" >/dev/null 2>&1; then
+    if join_output="$(kubectl --context "$CONTEXT" -n "$VAULT_NAMESPACE" exec "$pod" -- \
+      env VAULT_ADDR=https://127.0.0.1:8200 VAULT_SKIP_VERIFY=true \
+      vault operator raft join -tls-skip-verify "$leader_addr" 2>&1)"; then
       joined=true
       break
     fi
+    last_join_error="$join_output"
     sleep 2
   done
-  [[ "$joined" == true ]] || { echo "failed to join $pod to Raft" >&2; exit 1; }
+  if [[ "$joined" != true ]]; then
+    echo "failed to join $pod to Raft via $leader_addr" >&2
+    printf '%s\n' "$last_join_error" >&2
+    kubectl --context "$CONTEXT" -n "$VAULT_NAMESPACE" logs "$pod" --tail=80 >&2 || true
+    exit 1
+  fi
   unseal_if_needed "$pod"
 done
 
