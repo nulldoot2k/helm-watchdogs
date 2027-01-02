@@ -87,7 +87,7 @@ jobs:
         run: |
           bash test/k8s/scripts/up.sh
           kubectl --context kind-watchdogs-lab -n vault delete statefulset vault --ignore-not-found --wait=true
-          kubectl --context kind-watchdogs-lab -n vault delete service vault-active vault-headless configmap vault-config --ignore-not-found
+          kubectl --context kind-watchdogs-lab -n vault delete service/vault-active service/vault-headless configmap/vault-config --ignore-not-found
           kubectl --context kind-watchdogs-lab -n vault delete pvc --all --ignore-not-found
           bash test/k8s/scripts/create-vault-tls.sh
           bash test/k8s/scripts/install-vault-official.sh
