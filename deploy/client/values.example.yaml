@@ -3,7 +3,7 @@
 
 image:
   repository: ghcr.io/nulldoot2k/watchdogs/controller
-  tag: v0.2.2
+  tag: v0.2.3
   pullPolicy: IfNotPresent
   pullSecrets: []
 

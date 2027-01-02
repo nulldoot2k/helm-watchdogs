@@ -9,6 +9,21 @@ SEAL_RELEASE="${WATCHDOG_SEAL_RELEASE:-vault-seal}"
 
 kubectl_cmd() { kubectl --context "$CONTEXT" "$@"; }
 
+diagnose_failure() {
+  local status=$?
+  if [[ "$status" -ne 0 ]]; then
+    echo "managed seal E2E failed with exit code $status" >&2
+    kubectl_cmd -n "$SEAL_NAMESPACE" get pods,sts,svc -o wide >&2 || true
+    kubectl_cmd -n "$SEAL_NAMESPACE" get events --sort-by=.lastTimestamp >&2 || true
+    for pod in "$SEAL_RELEASE-0" "$SEAL_RELEASE-1" "$SEAL_RELEASE-2"; do
+      kubectl_cmd -n "$SEAL_NAMESPACE" describe pod "$pod" >&2 || true
+      kubectl_cmd -n "$SEAL_NAMESPACE" logs "$pod" --all-containers --tail=120 >&2 || true
+    done
+  fi
+  return "$status"
+}
+trap diagnose_failure EXIT
+
 kubectl_cmd create namespace "$WATCHDOG_NAMESPACE" --dry-run=client -o yaml | kubectl_cmd apply -f - >/dev/null
 kubectl_cmd create namespace "$SEAL_NAMESPACE" --dry-run=client -o yaml | kubectl_cmd apply -f - >/dev/null
 
@@ -35,7 +50,7 @@ helm repo update >/dev/null
 helm upgrade --install "$SEAL_RELEASE" hashicorp/vault --version 0.35.0 \
   --kube-context "$CONTEXT" --namespace "$SEAL_NAMESPACE" \
   --values "$ROOT_DIR/test/k8s/vault-transit-seal-values.yaml" \
-  --wait --timeout 10m >/dev/null
+  --wait --timeout 10m
 
 for index in 0 1 2; do
   kubectl_cmd -n "$SEAL_NAMESPACE" wait pod "$SEAL_RELEASE-$index" \
