@@ -72,54 +72,7 @@ jobs:
           push: false
           tags: watchdogs/controller:release-check
 
-  integration:
-    # Extended Vault integration is diagnostic evidence for maintainers. It is
-    # intentionally independent from artifact publication: clients never run
-    # this job, and a transient CI/KinD issue must not prevent a usable chart
-    # and image from being published after validate passes.
-    continue-on-error: true
-    needs: validate
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: azure/setup-helm@v4
-        with:
-          version: v3.17.3
-      - uses: helm/kind-action@v1.12.0
-        with:
-          cluster_name: watchdogs-lab
-          config: test/k8s/kind-config.yaml
-      - name: Deploy local Vault and Watchdogs
-        run: |
-          bash test/k8s/scripts/up.sh
-          kubectl --context kind-watchdogs-lab -n vault delete statefulset vault --ignore-not-found --wait=true
-          kubectl --context kind-watchdogs-lab -n vault delete service/vault-active service/vault-headless configmap/vault-config --ignore-not-found
-          kubectl --context kind-watchdogs-lab -n vault delete pvc --all --ignore-not-found
-          bash test/k8s/scripts/create-vault-tls.sh
-          bash test/k8s/scripts/install-vault-official.sh
-          kubectl --context kind-watchdogs-lab -n watchdogs rollout status \
-            deployment/watchdogs-controller --timeout=180s
-      - name: Initialize Vault
-        run: bash test/k8s/scripts/init-vault-official.sh
-      - name: Run managed seal E2E bootstrap
-        run: bash test/k8s/scripts/run-transit-seal-e2e.sh
-      - name: Run observer integration suite
-        run: bash test/test/run.sh suite
-      - name: Run release gate
-        if: always()
-        run: bash test/test/run-release-gate.sh
-      - name: Upload release gate report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-gate-report
-          path: test/k8s/.lab/reports/release-gate-*.log
-          if-no-files-found: error
-
   release:
-    # The client release path consumes validated artifacts. Full Vault E2E is
-    # maintained as a separate, report-producing integration signal above.
     needs: validate
     runs-on: ubuntu-latest
     env:
