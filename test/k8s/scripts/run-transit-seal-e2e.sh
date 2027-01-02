@@ -57,9 +57,17 @@ for index in 0 1 2; do
     --for=condition=Ready --timeout=180s >/dev/null
 done
 
-kubectl_cmd -n "$SEAL_NAMESPACE" exec "$SEAL_RELEASE-0" -- \
+init_output="$(mktemp)"
+init_error="$(mktemp)"
+if ! kubectl_cmd -n "$SEAL_NAMESPACE" exec "$SEAL_RELEASE-0" -- \
   env VAULT_ADDR=http://127.0.0.1:8200 vault operator init \
-  -recovery-shares=5 -recovery-threshold=3 -format=json > /tmp/watchdogs-seal-init.json
+  -recovery-shares=5 -recovery-threshold=3 -format=json >"$init_output" 2>"$init_error"; then
+  echo "Vault managed-seal initialization failed:" >&2
+  cat "$init_error" >&2
+  exit 1
+fi
+mv "$init_output" /tmp/watchdogs-seal-init.json
+rm -f "$init_error"
 
 for pod in "$SEAL_RELEASE-1" "$SEAL_RELEASE-2"; do
   joined=false

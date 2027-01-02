@@ -342,7 +342,6 @@ class HealthHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if ROLE == "api" and self.path.startswith("/v1/transit/"):
-            from transit import TransitError, authorized, encrypt as transit_encrypt, decrypt as transit_decrypt
             from transit import TransitError, authorized, encrypt as transit_encrypt, decrypt as transit_decrypt, key_name_allowed
             if not authorized(self.headers) or not key_name_allowed(self.path):
                 log("transit_request_rejected", path=self.path)
