@@ -7,6 +7,14 @@ injector:
 
 server:
   enabled: true
+  affinity: {}
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
   standalone:
     enabled: false
   dataStorage:

@@ -1,7 +1,7 @@
 # Installation experience
 
 > This document describes the supported installation experience for the
-> Watchdogs `v0.2.0` release. Managed seal is opt-in and requires the values
+> Watchdogs `v0.2.1` release. Managed seal is opt-in and requires the values
 > shown in `docs/managed-seal-e2e.md`.
 
 ## Product rule
@@ -40,7 +40,7 @@ The project publishes a rendered, versioned installation manifest:
 
 ```bash
 kubectl apply -f \
-  https://github.com/nulldoot2k/watchdogs/releases/download/v0.2.0/install.yaml
+  https://github.com/nulldoot2k/watchdogs/releases/download/v0.2.1/install.yaml
 ```
 
 The manifest creates only Watchdogs resources. It must not delete or mutate

@@ -2,7 +2,7 @@
 
 ## Current candidate
 
-The current implementation is a release candidate for **Watchdogs v0.2.0**.
+The current implementation is a release candidate for **Watchdogs v0.2.1**.
 It provides observation plus an opt-in Transit-compatible managed seal profile.
 
 ## Release gate result

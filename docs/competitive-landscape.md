@@ -30,5 +30,5 @@ This document is maintained as a product workstream. It is not marketing copy.
 
 | Checked at (UTC) | Product/version | Source | Type | Finding | Action |
 |---|---|---|---|---|---|
-| 2027-01-02 | Watchdogs v0.2.0 | Local release gate | our test | Vault HA/TLS observation, managed seal E2E, and Watchdogs upgrade safety pass | Keep as regression gate |
+| 2027-01-02 | Watchdogs v0.2.1 | Local release gate | our test | Vault HA/TLS observation, managed seal E2E, and Watchdogs upgrade safety pass | Keep as regression gate |
 

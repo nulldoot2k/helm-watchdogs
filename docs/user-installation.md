@@ -15,7 +15,7 @@ helm repo update
 
 helm install watchdogs \
   watchdogs/watchdogs \
-  --version 0.2.0 \
+  --version 0.2.1 \
   --namespace watchdogs \
   --create-namespace
 ```
@@ -25,7 +25,7 @@ The same chart is also published as an OCI artifact:
 ```bash
 helm install watchdogs \
   oci://ghcr.io/nulldoot2k/watchdogs/watchdogs \
-  --version 0.2.0 \
+  --version 0.2.1 \
   --namespace watchdogs \
   --create-namespace
 ```
@@ -35,7 +35,7 @@ Use a values file only for deployment-specific settings:
 ```bash
 helm install watchdogs \
   watchdogs/watchdogs \
-  --version 0.2.0 \
+  --version 0.2.1 \
   --namespace watchdogs \
   --create-namespace \
   -f watchdogs-values.yaml
@@ -50,7 +50,7 @@ Each release publishes a rendered, versioned manifest:
 
 ```bash
 kubectl apply -f \
-  https://github.com/nulldoot2k/watchdogs/releases/download/v0.2.0/install.yaml
+  https://github.com/nulldoot2k/watchdogs/releases/download/v0.2.1/install.yaml
 ```
 
 The manifest creates Watchdogs resources only. It does not delete Vault pods,
@@ -72,7 +72,7 @@ helm install watchdogs ./charts/watchdogs \
 ```bash
 helm upgrade watchdogs \
   watchdogs/watchdogs \
-  --version 0.2.0 \
+  --version 0.2.1 \
   --namespace watchdogs
 
 helm uninstall watchdogs --namespace watchdogs

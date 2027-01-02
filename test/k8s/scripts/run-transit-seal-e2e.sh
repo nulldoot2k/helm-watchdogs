@@ -37,6 +37,11 @@ helm upgrade --install "$SEAL_RELEASE" hashicorp/vault --version 0.35.0 \
   --values "$ROOT_DIR/test/k8s/vault-transit-seal-values.yaml" \
   --wait --timeout 10m >/dev/null
 
+for index in 0 1 2; do
+  kubectl_cmd -n "$SEAL_NAMESPACE" wait pod "$SEAL_RELEASE-$index" \
+    --for=condition=Ready --timeout=180s >/dev/null
+done
+
 kubectl_cmd -n "$SEAL_NAMESPACE" exec "$SEAL_RELEASE-0" -- \
   env VAULT_ADDR=http://127.0.0.1:8200 vault operator init \
   -recovery-shares=5 -recovery-threshold=3 -format=json > /tmp/watchdogs-seal-init.json
