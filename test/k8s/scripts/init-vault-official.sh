@@ -11,9 +11,12 @@ INIT_FILE="$STATE_DIR/${VAULT_RELEASE}-init.json"
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
 mkdir -p "$STATE_DIR"
 
+kubectl --context "$CONTEXT" -n "$VAULT_NAMESPACE" wait \
+  --for=condition=Ready pod/"$VAULT_RELEASE-0" --timeout=180s >/dev/null
+
 status_json="$(kubectl --context "$CONTEXT" -n "$VAULT_NAMESPACE" exec "$VAULT_RELEASE-0" -- \
-  env VAULT_ADDR=https://127.0.0.1:8200 VAULT_SKIP_VERIFY=true \
-  vault status -format=json 2>/dev/null || true)"
+  env VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/vault/userconfig/vault-tls/ca.crt \
+  vault status -format=json 2>&1 || true)"
 initialized="$(printf '%s\n' "$status_json" | jq -r '.initialized // empty' 2>/dev/null || true)"
 if [[ -z "$initialized" ]]; then
   echo "Vault status did not return JSON" >&2
