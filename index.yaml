@@ -3,7 +3,7 @@ entries:
   vault-watchdogs:
   - apiVersion: v2
     appVersion: 0.1.6
-    created: "2027-01-02T06:45:21.560289149Z"
+    created: "2027-01-02T06:45:28.091033049Z"
     description: Vault Watchdogs monitoring and safe recovery controller
     digest: ec055afa6db7d655f3254949289febdea01967eea81fa17e2521b3ec8a549d30
     name: vault-watchdogs
@@ -13,7 +13,7 @@ entries:
     version: 0.1.6
   - apiVersion: v2
     appVersion: 0.1.5
-    created: "2027-01-02T06:45:21.560049433Z"
+    created: "2027-01-02T06:45:28.090400958Z"
     description: Vault Watchdogs monitoring and safe recovery controller
     digest: 2f510e22f0e1c90dae65b373599d60f6de8d45676696e3167721dc3c84c20a39
     name: vault-watchdogs
@@ -23,7 +23,7 @@ entries:
     version: 0.1.5
   - apiVersion: v2
     appVersion: 0.1.4
-    created: "2027-01-02T06:45:21.559799847Z"
+    created: "2027-01-02T06:45:28.09016306Z"
     description: Vault Watchdogs monitoring and safe recovery controller
     digest: 6e5d1da6c1ad1343965eeb5a70aeda6a86b7e16d67364cea40cddbd99e4e5937
     name: vault-watchdogs
@@ -33,7 +33,7 @@ entries:
     version: 0.1.4
   - apiVersion: v2
     appVersion: 0.1.3
-    created: "2027-01-02T06:45:21.559574523Z"
+    created: "2027-01-02T06:45:28.089934746Z"
     description: Vault Watchdogs monitoring and safe recovery controller
     digest: b2b8e86c0a4b24f8a9cbb7615b13ce5c0b8096d8b362dbcf41a6f0741056ee8f
     name: vault-watchdogs
@@ -43,7 +43,7 @@ entries:
     version: 0.1.3
   - apiVersion: v2
     appVersion: 0.1.2
-    created: "2027-01-02T06:45:21.559342678Z"
+    created: "2027-01-02T06:45:28.089696027Z"
     description: Vault Watchdogs monitoring and safe recovery controller
     digest: a7d3725d1b7f1a72fa12408c55645ef92577a5b71b775000edfee1cef3083316
     name: vault-watchdogs
@@ -53,7 +53,7 @@ entries:
     version: 0.1.2
   - apiVersion: v2
     appVersion: 0.1.0
-    created: "2027-01-02T06:45:21.559182003Z"
+    created: "2027-01-02T06:45:28.089501635Z"
     description: Vault Watchdogs monitoring and safe recovery controller
     digest: 1a88d814a458cfb70d9126f6a56bbf1dc63f847c0b8f80d84ebb15ed18f57d71
     name: vault-watchdogs
@@ -64,7 +64,7 @@ entries:
   watchdogs:
   - apiVersion: v2
     appVersion: 0.2.13
-    created: "2027-01-02T06:45:21.560556305Z"
+    created: "2027-01-02T06:45:28.091788054Z"
     description: Vault Watchdogs monitoring and safe recovery controller
     digest: 6fb42ca7fbb9ae202741d06bb715467e42bf89e2957190821c33539098349185
     name: watchdogs
@@ -72,4 +72,14 @@ entries:
     urls:
     - https://nulldoot2k.github.io/watchdogs/watchdogs-0.2.13.tgz
     version: 0.2.13
-generated: "2027-01-02T06:45:21.55888717Z"
+  - apiVersion: v2
+    appVersion: 0.2.12
+    created: "2027-01-02T06:45:28.091469685Z"
+    description: Vault Watchdogs monitoring and safe recovery controller
+    digest: bd9ce3786a483c81345665521a6a0f56bc663eacd77c4b7c65e0b91839b0cb5a
+    name: watchdogs
+    type: application
+    urls:
+    - https://nulldoot2k.github.io/watchdogs/watchdogs-0.2.12.tgz
+    version: 0.2.12
+generated: "2027-01-02T06:45:28.089190126Z"
