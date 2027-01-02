@@ -1,13 +1,13 @@
-# Vault Watchdogs
+# Watchdogs
 
-Vault Watchdogs is a lightweight Kubernetes controller for operating HashiCorp
-Vault safely. The current `v0.2.2` candidate observes an existing Vault
-cluster, exposes health and metrics, and can provide a narrowly scoped
-Transit-compatible seal endpoint for Vault auto-unseal.
+Watchdogs is a lightweight Kubernetes service for operating HashiCorp Vault
+safely. Vault is the first supported integration target. Watchdogs provides
+observation, incident detection, and its own managed seal service for Vault
+auto-recovery.
 
-It is deliberately non-destructive: it does not receive unseal keys, delete
-Vault resources, or mutate Vault state. Vault remains the system of record and
-Watchdogs can be installed and removed independently.
+It is deliberately non-destructive: it does not delete Vault resources or
+mutate Vault data. Vault remains the system of record and Watchdogs can be
+installed and removed independently.
 
 ## Current capabilities
 
@@ -15,19 +15,18 @@ Watchdogs can be installed and removed independently.
 - Kubernetes Lease leader election for multiple replicas
 - Health and readiness probes plus Prometheus-compatible metrics
 - Least-privilege Kubernetes RBAC
-- Transit-compatible seal provider with AES-GCM, token authentication, and
-  key material mounted from a Kubernetes Secret
+- Watchdogs Seal service with AES-GCM, token authentication, and explicit key
+  custody controls
 - Helm chart and rendered Kubernetes manifest installation
 
-This release is not an HSM and must not be marketed as hardware-backed AWS KMS
-equivalence. The managed seal profile requires Kubernetes Secret encryption at
-rest, strict RBAC, rotation, and an external root-of-trust for production.
+Watchdogs is not an HSM and must not be marketed as hardware-backed AWS KMS
+equivalence. Production custody requires Kubernetes Secret encryption at rest,
+strict RBAC, key rotation, and an external root-of-trust.
 
 ## Supported installation
 
-The default profile is observation-only. The managed seal profile is opt-in and
-uses `transitSeal.enabled=true`; it does not accept Shamir shares or Vault root
-tokens.
+The default profile is observation-only. The managed Watchdogs Seal profile is
+opt-in. It does not accept Shamir shares or Vault root tokens through Helm.
 
 The Vault installation must already exist. By default Watchdogs looks for Vault
 pods in namespace `vault` and service `vault-active`; override these values for
@@ -45,7 +44,7 @@ helm show values watchdogs/watchdogs > values.yaml
 
 helm install watchdogs \
   watchdogs/watchdogs \
-  --version 0.2.2 \
+  --version 0.2.15 \
   --namespace watchdogs \
   --create-namespace \
   --values values.yaml \
@@ -68,7 +67,7 @@ bash test/test/run.sh healthy
 
 ```bash
 kubectl apply -f \
-  https://github.com/nulldoot2k/watchdogs/releases/download/v0.2.2/install.yaml
+  https://github.com/nulldoot2k/watchdogs/releases/download/v0.2.15/install.yaml
 ```
 
 ## Upgrade
@@ -90,12 +89,12 @@ helm uninstall watchdogs \
 Uninstalling Watchdogs removes Watchdogs resources only. It does not delete
 Vault data, Vault PVCs, or the Vault namespace.
 
-## Roadmap
+## Seal migration
 
-Native Vault seal integration, HSM-backed custody, migration workflows, and a
-durable audit plane remain separate hardening work. The managed profile in this
-release is the tested Transit-compatible provider described in
-[`docs/managed-seal-e2e.md`](docs/managed-seal-e2e.md).
+For an existing Shamir Vault, use Watchdogs in observe-only mode. Shamir-to-Watchdogs
+seal migration is not yet a supported release operation. See the [Watchdogs Seal guide](docs/watchdogs-seal-migration.md).
+For a new Vault, install Watchdogs first and configure the Watchdogs Seal
+profile before Vault initialization.
 
 For architecture, security, migration, and installation details, see the
 [documentation](docs/), including the [Helm installation guide](docs/helm-installation.md).

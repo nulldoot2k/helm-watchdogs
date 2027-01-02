@@ -16,6 +16,7 @@ deploy/*
 !deploy/install.yaml
 !deploy/client/
 !deploy/client/**
+deploy/client/values.local-*
 
 # Local lab state
 .local/

@@ -5,6 +5,7 @@ CONTEXT="kind-watchdogs-lab"
 VAULT_NAMESPACE="${VAULT_NAMESPACE:-vault}"
 VAULT_STATEFULSET="${VAULT_STATEFULSET:-vault}"
 WATCHDOG_NAMESPACE="${WATCHDOG_NAMESPACE:-watchdogs}"
+WATCHDOG_LEASE_NAME="${WATCHDOG_LEASE_NAME:-watchdogs-leader}"
 STATE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../k8s/.lab" && pwd)"
 REPORT_DIR="${REPORT_DIR:-$STATE_DIR/reports}"
 
@@ -114,7 +115,7 @@ case "${1:-}" in
       deployment/watchdogs-controller --timeout=120s >/dev/null
     pod=""
     for _ in {1..30}; do
-      holder="$(kubectl_cmd -n "$WATCHDOG_NAMESPACE" get lease watchdogs-leader \
+      holder="$(kubectl_cmd -n "$WATCHDOG_NAMESPACE" get lease "$WATCHDOG_LEASE_NAME" \
         -o jsonpath='{.spec.holderIdentity}')"
       if [[ -n "$holder" ]] && kubectl_cmd -n "$WATCHDOG_NAMESPACE" get pod "$holder" >/dev/null 2>&1; then
         pod="$holder"
@@ -140,7 +141,7 @@ case "${1:-}" in
     echo "PASS Watchdogs remains ready and observes 3 Vault pods"
     ;;
   watchdogs)
-    holder="$(kubectl_cmd -n "$WATCHDOG_NAMESPACE" get lease watchdogs-leader -o jsonpath='{.spec.holderIdentity}')"
+    holder="$(kubectl_cmd -n "$WATCHDOG_NAMESPACE" get lease "$WATCHDOG_LEASE_NAME" -o jsonpath='{.spec.holderIdentity}')"
     [[ -n "$holder" ]]
     logs="$(for pod in $(kubectl_cmd -n "$WATCHDOG_NAMESPACE" get pods \
       -l 'app.kubernetes.io/name=watchdogs,app.kubernetes.io/component=controller' \

@@ -13,6 +13,7 @@ import secrets
 from urllib.parse import unquote
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.exceptions import InvalidTag
 
 
 class TransitError(ValueError):
@@ -75,6 +76,8 @@ def decrypt(payload):
     try:
         aad = base64.b64decode(aad_value, validate=True) if aad_value else None
         data = AESGCM(_read_key()).decrypt(wrapped[:12], wrapped[12:], aad)
+    except InvalidTag as exc:
+        raise TransitError("ciphertext authentication failed") from exc
     except (binascii.Error, ValueError) as exc:
         raise TransitError("invalid ciphertext") from exc
     return {"data": {"plaintext": base64.b64encode(data).decode()}}

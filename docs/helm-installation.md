@@ -1,6 +1,6 @@
 # Install Watchdogs with Helm
 
-This is the client-facing installation guide for Vault Watchdogs. The client
+This is the client-facing installation guide for Watchdogs. The client
 installs Vault first, then installs Watchdogs in a separate namespace and
 declares which Vault cluster Watchdogs is allowed to observe and manage.
 
@@ -87,7 +87,7 @@ helm template watchdogs \
 ```bash
 helm upgrade --install watchdogs \
   watchdogs/watchdogs \
-  --version 0.1.6 \
+  --version 0.2.15 \
   --namespace watchdogs \
   --create-namespace \
   --values watchdogs-values.yaml \

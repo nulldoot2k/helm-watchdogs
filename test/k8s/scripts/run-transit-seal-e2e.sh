@@ -27,12 +27,22 @@ trap diagnose_failure EXIT
 kubectl_cmd create namespace "$WATCHDOG_NAMESPACE" --dry-run=client -o yaml | kubectl_cmd apply -f - >/dev/null
 kubectl_cmd create namespace "$SEAL_NAMESPACE" --dry-run=client -o yaml | kubectl_cmd apply -f - >/dev/null
 
-seal_key="$(openssl rand -base64 32 | tr -d '\n')"
-seal_token="$(openssl rand -hex 32)"
-kubectl_cmd -n "$WATCHDOG_NAMESPACE" create secret generic watchdogs-transit-key \
-  --from-literal=key.b64="$seal_key" --dry-run=client -o yaml | kubectl_cmd apply -f - >/dev/null
-kubectl_cmd -n "$WATCHDOG_NAMESPACE" create secret generic watchdogs-transit-token \
-  --from-literal=token="$seal_token" --dry-run=client -o yaml | kubectl_cmd apply -f - >/dev/null
+if kubectl_cmd -n "$WATCHDOG_NAMESPACE" get secret watchdogs-transit-key >/dev/null 2>&1; then
+  echo "Reusing existing managed-seal key; never rotate it implicitly in an E2E run"
+else
+  seal_key="$(openssl rand -base64 32 | tr -d '\n')"
+  kubectl_cmd -n "$WATCHDOG_NAMESPACE" create secret generic watchdogs-transit-key \
+    --from-literal=key.b64="$seal_key" >/dev/null
+fi
+
+if kubectl_cmd -n "$WATCHDOG_NAMESPACE" get secret watchdogs-transit-token >/dev/null 2>&1; then
+  seal_token="$(kubectl_cmd -n "$WATCHDOG_NAMESPACE" get secret watchdogs-transit-token \
+    -o jsonpath='{.data.token}' | base64 --decode)"
+else
+  seal_token="$(openssl rand -hex 32)"
+  kubectl_cmd -n "$WATCHDOG_NAMESPACE" create secret generic watchdogs-transit-token \
+    --from-literal=token="$seal_token" >/dev/null
+fi
 kubectl_cmd -n "$SEAL_NAMESPACE" create secret generic vault-seal-transit-auth \
   --from-literal=token="$seal_token" --dry-run=client -o yaml | kubectl_cmd apply -f - >/dev/null
 
@@ -44,6 +54,8 @@ helm upgrade --install watchdogs "$ROOT_DIR/charts/watchdogs" \
   --set transitSeal.keySecretName=watchdogs-transit-key \
   --set transitSeal.tokenSecretName=watchdogs-transit-token \
   --wait --timeout 5m >/dev/null
+kubectl_cmd -n "$WATCHDOG_NAMESPACE" rollout restart deployment/watchdogs-api >/dev/null
+kubectl_cmd -n "$WATCHDOG_NAMESPACE" rollout status deployment/watchdogs-api --timeout=180s >/dev/null
 
 helm repo add hashicorp https://helm.releases.hashicorp.com >/dev/null 2>&1 || true
 helm repo update >/dev/null
@@ -57,17 +69,29 @@ for index in 0 1 2; do
     --for=condition=Ready --timeout=180s >/dev/null
 done
 
-init_output="$(mktemp)"
-init_error="$(mktemp)"
-if ! kubectl_cmd -n "$SEAL_NAMESPACE" exec "$SEAL_RELEASE-0" -- \
-  env VAULT_ADDR=http://127.0.0.1:8200 vault operator init \
-  -recovery-shares=5 -recovery-threshold=3 -format=json >"$init_output" 2>"$init_error"; then
-  echo "Vault managed-seal initialization failed:" >&2
-  cat "$init_error" >&2
-  exit 1
+status_json="$(kubectl_cmd -n "$SEAL_NAMESPACE" exec "$SEAL_RELEASE-0" -- \
+  env VAULT_ADDR=http://127.0.0.1:8200 vault status -format=json 2>/dev/null || true)"
+initialized="$(jq -r '.initialized // false' <<<"$status_json")"
+if [[ "$initialized" != true ]]; then
+  init_output="$(mktemp)"
+  init_error="$(mktemp)"
+  if ! kubectl_cmd -n "$SEAL_NAMESPACE" exec "$SEAL_RELEASE-0" -- \
+    env VAULT_ADDR=http://127.0.0.1:8200 vault operator init \
+    -recovery-shares=5 -recovery-threshold=3 -format=json >"$init_output" 2>"$init_error"; then
+    echo "Vault managed-seal initialization failed:" >&2
+    cat "$init_error" >&2
+    exit 1
+  fi
+  mv "$init_output" /tmp/watchdogs-seal-init.json
+  rm -f "$init_error"
+else
+  echo "Vault managed-seal cluster already initialized; reusing existing state"
 fi
-mv "$init_output" /tmp/watchdogs-seal-init.json
-rm -f "$init_error"
+
+seal_root_token=""
+if [[ -s /tmp/watchdogs-seal-init.json ]]; then
+  seal_root_token="$(jq -r '.root_token // empty' /tmp/watchdogs-seal-init.json)"
+fi
 
 wait_for_unsealed() {
   for _ in $(seq 1 90); do
@@ -87,13 +111,11 @@ wait_for_unsealed() {
   return 1
 }
 
-wait_for_unsealed
-
 for pod in "$SEAL_RELEASE-1" "$SEAL_RELEASE-2"; do
   joined=false
   for _ in $(seq 1 30); do
     if kubectl_cmd -n "$SEAL_NAMESPACE" exec "$pod" -- \
-      env VAULT_ADDR=http://127.0.0.1:8200 vault operator raft join \
+      env VAULT_ADDR=http://127.0.0.1:8200 VAULT_TOKEN="$seal_root_token" vault operator raft join \
       "http://$SEAL_RELEASE-0.$SEAL_RELEASE-internal:8200" >/dev/null 2>&1; then
       joined=true
       break
@@ -102,6 +124,8 @@ for pod in "$SEAL_RELEASE-1" "$SEAL_RELEASE-2"; do
   done
   [[ "$joined" == true ]]
 done
+
+wait_for_unsealed
 
 for pod in "$SEAL_RELEASE-0" "$SEAL_RELEASE-1" "$SEAL_RELEASE-2"; do
   status_json="$(kubectl_cmd -n "$SEAL_NAMESPACE" exec "$pod" -- \

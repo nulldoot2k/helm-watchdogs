@@ -5,6 +5,8 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CONTEXT="kind-watchdogs-lab"
 VAULT_NAMESPACE="${VAULT_NAMESPACE:-vault}"
 WATCHDOG_NAMESPACE="${WATCHDOG_NAMESPACE:-watchdogs}"
+WATCHDOG_RELEASE="${WATCHDOG_RELEASE:-watchdogs}"
+HELM_KUBE_CONTEXT="${HELM_KUBE_CONTEXT:-kind-watchdogs-lab}"
 STATE_DIR="$ROOT_DIR/test/k8s/.lab"
 if [[ -z "${WATCHDOGS_REPORT_CHILD:-}" ]]; then
   REPORT_DIR="${REPORT_DIR:-$STATE_DIR/reports}"
@@ -48,8 +50,8 @@ after_pvcs="$(mktemp)"
 trap 'rm -f "$before_pods" "$before_pvcs" "$after_pods" "$after_pvcs"' EXIT
 
 snapshot "$before_pods" "$before_pvcs"
-helm upgrade watchdogs "${CHART_ARGS[@]}" \
-  --namespace "$WATCHDOG_NAMESPACE" --reuse-values \
+helm upgrade "$WATCHDOG_RELEASE" "${CHART_ARGS[@]}" \
+  --kube-context "$HELM_KUBE_CONTEXT" --namespace "$WATCHDOG_NAMESPACE" --reuse-values \
   --set watchdog.intervalSeconds=11 --wait --timeout 5m
 kubectl --context "$CONTEXT" -n "$WATCHDOG_NAMESPACE" rollout status \
   deployment/watchdogs-controller --timeout=120s
@@ -66,12 +68,12 @@ cmp -s "$before_pvcs" "$after_pvcs" || {
   exit 1
 }
 
-helm upgrade watchdogs "${CHART_ARGS[@]}" \
-  --namespace "$WATCHDOG_NAMESPACE" --reuse-values \
+helm upgrade "$WATCHDOG_RELEASE" "${CHART_ARGS[@]}" \
+  --kube-context "$HELM_KUBE_CONTEXT" --namespace "$WATCHDOG_NAMESPACE" --reuse-values \
   --set watchdog.intervalSeconds=10 --wait --timeout 5m
 kubectl --context "$CONTEXT" -n "$WATCHDOG_NAMESPACE" rollout status \
   deployment/watchdogs-controller --timeout=120s
-helm --kube-context "$CONTEXT" -n "$WATCHDOG_NAMESPACE" status watchdogs
+helm --kube-context "$HELM_KUBE_CONTEXT" -n "$WATCHDOG_NAMESPACE" status "$WATCHDOG_RELEASE"
 kubectl --context "$CONTEXT" -n "$VAULT_NAMESPACE" get pods,pvc
 echo "PASS Watchdogs upgrade did not restart or alter Vault pods/PVCs"
 echo "REPORT: $REPORT_FILE"
