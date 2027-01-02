@@ -9,7 +9,9 @@ permissions:
   packages: write
 
 concurrency:
-  group: release-pages
+  # Do not let an abandoned integration run for an older tag block a new
+  # artifact publication. Each immutable tag has its own release lane.
+  group: release-pages-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
