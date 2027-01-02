@@ -7,6 +7,9 @@ STATE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.lab" && pwd)"
 CERT_DIR="$STATE_DIR/vault-tls"
 mkdir -p "$CERT_DIR"
 
+kubectl --context "$CONTEXT" create namespace "$NAMESPACE" \
+  --dry-run=client -o yaml | kubectl --context "$CONTEXT" apply -f - >/dev/null
+
 openssl req -x509 -nodes -newkey rsa:2048 -days 2 \
   -keyout "$CERT_DIR/tls.key" \
   -out "$CERT_DIR/tls.crt" \
