@@ -22,7 +22,7 @@ spec:
         app.kubernetes.io/name: watchdogs
         app.kubernetes.io/component: {{ $role }}
     spec:
-      serviceAccountName: watchdogs
+      serviceAccountName: {{ $root.Release.Name }}
       securityContext:
         {{- toYaml $root.Values.watchdog.podSecurityContext | nindent 8 }}
       {{- with $root.Values.image.pullSecrets }}
@@ -60,6 +60,8 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: metadata.namespace
+        - name: LEASE_NAME
+          value: {{ printf "%s-leader" $root.Release.Name | quote }}
         - name: WATCHDOG_NAMESPACE
           value: {{ $root.Values.vault.namespace | quote }}
         - name: VAULT_LABEL_SELECTOR
