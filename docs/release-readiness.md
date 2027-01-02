@@ -2,8 +2,40 @@
 
 ## Current candidate
 
-The current implementation is a release candidate for **Vault Watchdogs
-Observer v0.1.0**. It is not yet the independent key/seal replacement product.
+The current implementation is a release candidate for **Watchdogs v0.2.0**.
+It provides observation plus an opt-in Transit-compatible managed seal profile.
+
+## Release gate result
+
+Run:
+
+```bash
+bash test/test/run-release-gate.sh
+```
+
+The command exports a timestamped log to `test/k8s/.lab/reports/` and prints
+one of:
+
+```text
+RESULT PASS
+RESULT FAIL (<number> gate(s))
+```
+
+`SKIP` means the required infrastructure was unavailable; it is not a passing
+release gate. The unified command returns `RESULT FAIL (incomplete ...)` when
+any required runtime gate is skipped.
+
+## Verified contract gates
+
+The current test suite explicitly covers:
+
+- three rendered workloads: API, controller, and worker;
+- default topology of one API, one controller, and two workers;
+- no raw Vault key/token input in rendered manifests;
+- provider health and metadata-only recovery operation contract;
+- rejection of raw key fields by the provider boundary;
+- operation-handle/status response semantics;
+- static Helm, Python, and shell checks.
 
 ## Verified in the local Kind lab
 
@@ -31,14 +63,13 @@ bash test/k8s/scripts/init-vault.sh
 bash test/test/run.sh suite
 ```
 
-## Not release-ready for the independent Watchdogs product
+## Explicit release blockers
 
-These gates still fail because the implementation does not exist yet:
+These gates remain **FAIL** for the independent Watchdogs product:
 
-- Native Key Service API.
-- Envelope encryption and key version lifecycle.
+- Native HSM/KMS custody and hardware-backed root of trust.
+- Full key version lifecycle and rotation ceremony.
 - Guardian threshold quorum and recovery lock.
-- Watchdogs Vault seal integration.
 - CRD-based incident and recovery state.
 - Encrypted append-only audit journal.
 - Raft identity, quorum, and PVC identity verification.
@@ -46,6 +77,5 @@ These gates still fail because the implementation does not exist yet:
 - Migration and rollback ceremony from Transit/KMS/Shamir.
 - Security review, chaos tests, and key recovery drills.
 
-The Observer must not be marketed as an AWS KMS or Vault Transit replacement
-until these gates pass. The next implementation milestone is the independent
-Key/Seal plane, followed by recovery automation.
+The managed seal E2E is a Transit-compatible provider test, not proof of HSM
+or AWS KMS equivalence. The release must be marketed with that boundary.

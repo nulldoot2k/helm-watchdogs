@@ -8,10 +8,14 @@ __pycache__/
 
 # Local-only lab and failure-injection workspace
 cluster/
-deploy/*
-!deploy/install.yaml
 tests/
 vault/
+
+# Client-facing examples are public; generated manifests remain local.
+deploy/*
+!deploy/install.yaml
+!deploy/client/
+!deploy/client/**
 
 # Local lab state
 .local/
@@ -27,3 +31,7 @@ artifacts/
 .DS_Store
 test/k8s/.lab/*
 !test/k8s/.lab/.gitkeep
+
+# Test reports and generated local values
+test/k8s/.lab/reports/
+values.yaml

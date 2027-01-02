@@ -25,43 +25,48 @@ vault_unseal_file() {
 case "${1:-}" in
   healthy)
     kubectl_cmd -n vault wait --for=condition=ready pod/vault-0 --timeout=60s
-    kubectl_cmd -n vault-watchdogs rollout status deployment/vault-watchdogs --timeout=60s
+    kubectl_cmd -n watchdogs rollout status deployment/watchdogs-controller --timeout=60s
     echo "PASS healthy"
     ;;
   health)
-    pod="$(kubectl_cmd -n vault-watchdogs get pod -l app.kubernetes.io/name=vault-watchdogs --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')"
-    kubectl_cmd -n vault-watchdogs exec "$pod" -- python -c \
+    pod="$(kubectl_cmd -n watchdogs get pod \
+      -l 'app.kubernetes.io/name=watchdogs,app.kubernetes.io/component=controller' \
+      --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')"
+    kubectl_cmd -n watchdogs exec "$pod" -- python -c \
       'import urllib.request; assert urllib.request.urlopen("http://127.0.0.1:8080/healthz").status == 200'
-    kubectl_cmd -n vault-watchdogs exec "$pod" -- python -c \
+    kubectl_cmd -n watchdogs exec "$pod" -- python -c \
       'import urllib.request; assert urllib.request.urlopen("http://127.0.0.1:8080/readyz").status == 200'
-    kubectl_cmd -n vault-watchdogs exec "$pod" -- python -c \
+    kubectl_cmd -n watchdogs exec "$pod" -- python -c \
       'import urllib.request; assert b"watchdogs_observed_pods" in urllib.request.urlopen("http://127.0.0.1:8080/metrics").read()'
     echo "PASS health endpoints"
     ;;
   leader)
-    holder="$(kubectl_cmd -n vault-watchdogs get lease vault-watchdogs-leader -o jsonpath='{.spec.holderIdentity}')"
+    holder="$(kubectl_cmd -n watchdogs get lease watchdogs-leader -o jsonpath='{.spec.holderIdentity}')"
     [[ -n "$holder" ]]
-    kubectl_cmd -n vault-watchdogs get pod -l app.kubernetes.io/name=vault-watchdogs \
+    kubectl_cmd -n watchdogs get pod \
+      -l 'app.kubernetes.io/name=watchdogs,app.kubernetes.io/component=controller' \
       -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | grep -Fxq "$holder"
-    kubectl_cmd -n vault-watchdogs get pod -l app.kubernetes.io/name=vault-watchdogs --no-headers | grep -q '1/1'
-    if kubectl_cmd -n vault-watchdogs logs deployment/vault-watchdogs --since=2m | grep -q '"status": 403'; then
+    kubectl_cmd -n watchdogs get pod \
+      -l 'app.kubernetes.io/name=watchdogs,app.kubernetes.io/component=controller' \
+      --no-headers | grep -q '1/1'
+    if kubectl_cmd -n watchdogs logs deployment/watchdogs-controller --since=2m | grep -q '"status": 403'; then
       echo "FAIL leader: Lease RBAC returned 403" >&2
       exit 1
     fi
     echo "PASS leader election: $holder"
     ;;
   rbac)
-    subject="system:serviceaccount:vault-watchdogs:vault-watchdogs"
+    subject="system:serviceaccount:watchdogs:watchdogs"
     [[ "$(kubectl_cmd auth can-i get pods --as="$subject" -n vault)" == yes ]]
     [[ "$(kubectl_cmd auth can-i get persistentvolumeclaims --as="$subject" -n vault)" == yes ]]
     [[ "$(kubectl_cmd auth can-i get nodes --as="$subject")" == yes ]]
-    [[ "$(kubectl_cmd auth can-i get leases --as="$subject" -n vault-watchdogs)" == yes ]]
+    [[ "$(kubectl_cmd auth can-i get leases --as="$subject" -n watchdogs)" == yes ]]
     [[ "$(kubectl_cmd auth can-i delete pods --as="$subject" -n vault)" == no ]]
     [[ "$(kubectl_cmd auth can-i delete pvc --as="$subject" -n vault)" == no ]]
     echo "PASS RBAC least privilege"
     ;;
   no-secret-input)
-    if kubectl_cmd -n vault-watchdogs get deployment vault-watchdogs -o yaml | grep -Eq 'VAULT_UNSEAL_KEY|secretRef'; then
+    if kubectl_cmd -n watchdogs get deployment watchdogs-controller -o yaml | grep -Eq 'VAULT_UNSEAL_KEY|secretRef'; then
       echo "FAIL raw secret input found" >&2
       exit 1
     fi
@@ -88,7 +93,7 @@ case "${1:-}" in
     ;;
   cleanup-check)
     kubectl_cmd -n vault get pvc data-vault-0 >/dev/null
-    kubectl_cmd -n vault-watchdogs get deployment vault-watchdogs >/dev/null
+    kubectl_cmd -n watchdogs get deployment watchdogs-controller >/dev/null
     echo "PASS cleanup-check: resources retained"
     ;;
   suite)

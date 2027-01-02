@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import json
+import hmac
 import os
 import signal
 import ssl
@@ -26,9 +27,9 @@ def integer_env(name, default, minimum=1):
 NS = os.getenv("WATCHDOG_NAMESPACE", "vault")
 VAULT_LABEL_SELECTOR = os.getenv("VAULT_LABEL_SELECTOR", "app.kubernetes.io/name=vault")
 VAULT_STATEFULSET = os.getenv("VAULT_STATEFULSET", "vault")
-LEASE_NS = os.getenv("LEASE_NAMESPACE", os.getenv("POD_NAMESPACE", "vault-watchdogs"))
+LEASE_NS = os.getenv("LEASE_NAMESPACE", os.getenv("POD_NAMESPACE", "watchdogs"))
 POD_NAME = os.getenv("POD_NAME", "unknown")
-LEASE_NAME = os.getenv("LEASE_NAME", "vault-watchdogs-leader")
+LEASE_NAME = os.getenv("LEASE_NAME", "watchdogs-leader")
 VAULT_SERVICE = os.getenv("VAULT_SERVICE", "vault-active")
 VAULT_SCHEME = os.getenv("VAULT_SCHEME", "http").lower()
 VAULT_PORT = integer_env("VAULT_PORT", 8200)
@@ -40,6 +41,8 @@ VAULT_TLS_SERVER_NAME = os.getenv("VAULT_TLS_SERVER_NAME", "")
 INTERVAL = integer_env("WATCHDOG_INTERVAL_SECONDS", 10)
 HEALTH_PORT = integer_env("HEALTH_PORT", 8080)
 MODE = os.getenv("WATCHDOG_MODE", "observe").lower()
+ROLE = os.getenv("WATCHDOG_ROLE", "controller").strip().lower()
+WORKER_TOKEN_FILE = os.getenv("WATCHDOG_WORKER_TOKEN_FILE", "")
 KEY_PROVIDER = configured_provider()
 AUTO_UNSEAL = os.getenv("AUTO_UNSEAL", "false").lower() == "true"
 STOP = threading.Event()
@@ -52,14 +55,16 @@ if VAULT_SCHEME not in {"http", "https"}:
     raise SystemExit("VAULT_SCHEME must be http or https")
 if MODE not in {"observe", "assist", "managed"}:
     raise SystemExit("WATCHDOG_MODE must be observe, assist, or managed")
+if ROLE not in {"api", "controller", "worker"}:
+    raise SystemExit("WATCHDOG_ROLE must be api, controller, or worker")
 if AUTO_UNSEAL:
     raise SystemExit(
-        "AUTO_UNSEAL is not supported in the Observer release; use a future key-service release"
+        "AUTO_UNSEAL is not a controller flag; configure transitSeal in Helm values"
     )
 
 
 def log(event, **fields):
-    print(json.dumps({"component": "vault-watchdogs", "event": event, **fields}, sort_keys=True), flush=True)
+    print(json.dumps({"component": "watchdogs", "event": event, **fields}, sort_keys=True), flush=True)
 
 
 def request(url, method="GET", body=None, headers=None, context=None):
@@ -203,10 +208,9 @@ def recovery_action(pod_name, status):
                 provider_healthy=provider_health,
             )
             return
-        operation = KEY_PROVIDER.begin_unseal(
-            cluster_id=cluster_id,
-            node_id=pod_name,
-            nonce=status.get("nonce", ""),
+        operation = KEY_PROVIDER.submit_operation(
+            {"action": "unseal", "cluster_id": cluster_id, "node_id": pod_name,
+             "nonce": status.get("nonce", "") or "incident"}
         )
         log(
             "recovery_requested",
@@ -300,6 +304,10 @@ def reconcile():
 
 
 class HealthHandler(BaseHTTPRequestHandler):
+    def do_PUT(self):
+        # Vault's Transit seal uses PUT for encrypt/decrypt writes.
+        self.do_POST()
+
     def do_GET(self):
         with state_lock:
             age = time.time() - last_success if last_success else None
@@ -311,7 +319,9 @@ class HealthHandler(BaseHTTPRequestHandler):
             self.wfile.write(b"ok\n")
             return
         if self.path == "/readyz":
-            ready = age is not None and age <= max(INTERVAL * 3, 30) and not error
+            ready = ROLE != "controller" or (
+                age is not None and age <= max(INTERVAL * 3, 30) and not error
+            )
             self.send_response(200 if ready else 503)
             self.end_headers()
             self.wfile.write(("ready\n" if ready else "not ready\n").encode())
@@ -322,8 +332,88 @@ class HealthHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(f"watchdogs_observed_pods {pod_count}\n".encode())
             return
+        if ROLE == "worker" and self.path == "/v1/operations":
+            self.send_response(405)
+            self.send_header("Allow", "POST")
+            self.end_headers()
+            return
         self.send_response(404)
         self.end_headers()
+
+    def do_POST(self):
+        if ROLE == "api" and self.path.startswith("/v1/transit/"):
+            from transit import TransitError, authorized, encrypt as transit_encrypt, decrypt as transit_decrypt
+            from transit import TransitError, authorized, encrypt as transit_encrypt, decrypt as transit_decrypt, key_name_allowed
+            if not authorized(self.headers) or not key_name_allowed(self.path):
+                log("transit_request_rejected", path=self.path)
+                self.send_response(403)
+                self.end_headers()
+                return
+            length = int(self.headers.get("Content-Length", "0"))
+            if length <= 0 or length > 1024 * 1024:
+                self.send_response(400)
+                self.end_headers()
+                return
+            try:
+                payload = json.loads(self.rfile.read(length))
+                if self.path.startswith("/v1/transit/encrypt/"):
+                    response = transit_encrypt(payload)
+                elif self.path.startswith("/v1/transit/decrypt/"):
+                    response = transit_decrypt(payload)
+                else:
+                    raise TransitError("unsupported transit operation")
+                status_code = 200
+                log("transit_operation", path=self.path, status=status_code)
+            except (ValueError, TransitError) as exc:
+                response = {"errors": [str(exc)]}
+                status_code = 400
+                log("transit_operation_failed", path=self.path, error=str(exc))
+            self.send_response(status_code)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(response).encode())
+            return
+        if ROLE != "worker" or self.path != "/v1/operations":
+            self.send_response(404)
+            self.end_headers()
+            return
+        if not WORKER_TOKEN_FILE:
+            self.send_response(503)
+            self.end_headers()
+            return
+        with open(WORKER_TOKEN_FILE, encoding="utf-8") as token_file:
+            expected = token_file.read().strip()
+        supplied = self.headers.get("Authorization", "")
+        if not expected or not hmac.compare_digest(supplied, f"Bearer {expected}"):
+            self.send_response(401)
+            self.end_headers()
+            return
+        length = int(self.headers.get("Content-Length", "0"))
+        if length <= 0 or length > 16384:
+            self.send_response(400)
+            self.end_headers()
+            return
+        try:
+            payload = json.loads(self.rfile.read(length))
+            if KEY_PROVIDER is None:
+                raise KeyProviderError("key provider is not configured")
+            operation = KEY_PROVIDER.submit_operation(payload)
+            response = {
+                "accepted": True,
+                "operation_id": operation.get("operation_id") or operation.get("id"),
+                "status": operation.get("status"),
+            }
+            status_code = 202
+        except (ValueError, KeyProviderError) as exc:
+            response = {"accepted": False, "error": str(exc)}
+            status_code = 400
+        except Exception as exc:
+            response = {"accepted": False, "error": str(exc)}
+            status_code = 502
+        self.send_response(status_code)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(response).encode())
 
     def log_message(self, *_args):
         return
@@ -342,6 +432,7 @@ def main():
     threading.Thread(target=health_server.serve_forever, daemon=True).start()
     log(
         "started",
+        role=ROLE,
         namespace=NS,
         interval=INTERVAL,
         vault_service=VAULT_SERVICE,
@@ -353,7 +444,8 @@ def main():
     )
     while not STOP.is_set():
         try:
-            reconcile()
+            if ROLE == "controller":
+                reconcile()
         except Exception as exc:
             with state_lock:
                 last_error = str(exc)

@@ -21,15 +21,15 @@ Helm values.
 ## Add the repository
 
 ```bash
-helm repo add vault-watchdogs \
-  https://nulldoot2k.github.io/helm-watchdogs
+helm repo add watchdogs \
+  https://nulldoot2k.github.io/watchdogs
 helm repo update
 ```
 
 Check available releases:
 
 ```bash
-helm search repo vault-watchdogs/vault-watchdogs --versions
+helm search repo watchdogs/watchdogs --versions
 ```
 
 ## Prepare client values
@@ -44,6 +44,11 @@ vault:
   labelSelector: "app.kubernetes.io/name=vault"
   scheme: https
   port: 8200
+  tls:
+    enabled: true
+    caSecretName: watchdogs-vault-ca
+    caKey: ca.crt
+    serverName: ""
 
 watchdog:
   replicas: 2
@@ -60,38 +65,46 @@ If the client uses a different Vault release name or namespace, only these
 discovery values change. A comma-containing label selector must be placed in a
 values file instead of being passed through an unescaped `--set` expression.
 
+When TLS is enabled, `watchdogs-vault-ca` must already exist in the
+`watchdogs` namespace and contain only the client-owned public CA at the
+configured `caKey`. Never copy Vault's private TLS key or unseal material.
+
+The optional `metrics.serviceMonitor.enabled` setting requires the
+Prometheus Operator `ServiceMonitor` CRD. Leave it `false` when the cluster
+does not run that operator; the built-in `/metrics` endpoint remains available.
+
 ## Render before installing
 
 ```bash
-helm template vault-watchdogs \
-  vault-watchdogs/vault-watchdogs \
-  --namespace vault-watchdogs \
+helm template watchdogs \
+  watchdogs/watchdogs \
+  --namespace watchdogs \
   --values watchdogs-values.yaml
 ```
 
 ## Install
 
 ```bash
-helm upgrade --install vault-watchdogs \
-  vault-watchdogs/vault-watchdogs \
-  --version 0.1.0 \
-  --namespace vault-watchdogs \
+helm upgrade --install watchdogs \
+  watchdogs/watchdogs \
+  --version 0.1.6 \
+  --namespace watchdogs \
   --create-namespace \
   --values watchdogs-values.yaml \
   --wait
 ```
 
-Watchdogs is installed in `vault-watchdogs`, not in the Vault namespace. Its
+Watchdogs is installed in `watchdogs`, not in the Vault namespace. Its
 ServiceAccount receives only the permissions required to observe the declared
 Vault namespace, read node/PVC identity, and maintain its leader Lease.
 
 ## Verify the installation
 
 ```bash
-kubectl -n vault-watchdogs get pods
-kubectl -n vault-watchdogs get lease vault-watchdogs-leader
-kubectl -n vault-watchdogs rollout status deployment/vault-watchdogs
-kubectl -n vault-watchdogs logs deployment/vault-watchdogs
+kubectl -n watchdogs get pods
+kubectl -n watchdogs get lease watchdogs-leader
+kubectl -n watchdogs rollout status deployment/watchdogs
+kubectl -n watchdogs logs deployment/watchdogs
 ```
 
 Expected behavior in `observe` mode:
@@ -118,13 +131,13 @@ recovery test plan.
 
 ```bash
 helm repo update
-helm upgrade vault-watchdogs \
-  vault-watchdogs/vault-watchdogs \
-  --namespace vault-watchdogs \
+helm upgrade watchdogs \
+  watchdogs/watchdogs \
+  --namespace watchdogs \
   --values watchdogs-values.yaml \
   --wait
 
-helm uninstall vault-watchdogs --namespace vault-watchdogs
+helm uninstall watchdogs --namespace watchdogs
 ```
 
 Uninstalling Watchdogs removes Watchdogs resources only. It must not remove the

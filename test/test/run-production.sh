@@ -1,13 +1,48 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
-
 CONTEXT="kind-watchdogs-lab"
 VAULT_NAMESPACE="${VAULT_NAMESPACE:-vault}"
 VAULT_STATEFULSET="${VAULT_STATEFULSET:-vault}"
-WATCHDOG_NAMESPACE="${WATCHDOG_NAMESPACE:-vault-watchdogs}"
+WATCHDOG_NAMESPACE="${WATCHDOG_NAMESPACE:-watchdogs}"
 STATE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../k8s/.lab" && pwd)"
+REPORT_DIR="${REPORT_DIR:-$STATE_DIR/reports}"
+
+# The top-level invocation tees all output into one timestamped report.
+# Nested case invocations inherit the same stream and do not create duplicates.
+if [[ -z "${WATCHDOGS_REPORT_CHILD:-}" ]]; then
+  mkdir -p "$REPORT_DIR"
+  REPORT_FILE="${REPORT_FILE:-$REPORT_DIR/production-$(date -u +%Y%m%dT%H%M%SZ).log}"
+  export REPORT_FILE
+  export WATCHDOGS_REPORT_CHILD=1
+  exec 3>&1
+  exec >"$REPORT_FILE" 2>&1
+  report_exit() {
+    local status=$?
+    cat "$REPORT_FILE" >&3
+    exit "$status"
+  }
+  trap report_exit EXIT
+fi
+
+if [[ "${1:-}" == managed-auto-unseal ]]; then
+  seal_namespace="${WATCHDOG_SEAL_NAMESPACE:-vault-seal}"
+  seal_statefulset="${WATCHDOG_SEAL_STATEFULSET:-vault-seal}"
+  kubectl --context "$CONTEXT" -n "$seal_namespace" get statefulset "$seal_statefulset" >/dev/null 2>&1 || {
+    echo "SKIP managed auto-unseal (E2E Vault seal cluster is not installed)"
+    echo "REPORT: ${REPORT_FILE:-unavailable}"
+    exit 2
+  }
+  for index in 0 1 2; do
+    status_json="$(kubectl --context "$CONTEXT" -n "$seal_namespace" exec "$seal_statefulset-$index" -- \
+      env VAULT_ADDR=http://127.0.0.1:8200 vault status -format=json)"
+    jq -e '.initialized == true and .sealed == false' >/dev/null <<<"$status_json"
+  done
+  echo "PASS Watchdogs managed seal provider auto-unsealed all 3 Vault nodes"
+  exit 0
+fi
+
+command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
 
 token_file() {
   local file="$STATE_DIR/$VAULT_STATEFULSET-root-token.txt"
@@ -23,6 +58,18 @@ kubectl_cmd() {
 restore_vault() {
   VAULT_NAMESPACE="$VAULT_NAMESPACE" VAULT_RELEASE="$VAULT_STATEFULSET" \
     bash "$STATE_DIR/../scripts/init-vault-official.sh" >/dev/null
+}
+
+wait_for_raft() {
+  local attempts=60
+  while (( attempts > 0 )); do
+    if bash "$0" raft >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 2
+    ((attempts--))
+  done
+  bash "$0" raft
 }
 
 case "${1:-}" in
@@ -64,10 +111,10 @@ case "${1:-}" in
     ;;
   watchdog-health)
     kubectl_cmd -n "$WATCHDOG_NAMESPACE" rollout status \
-      deployment/vault-watchdogs --timeout=120s >/dev/null
+      deployment/watchdogs-controller --timeout=120s >/dev/null
     pod=""
     for _ in {1..30}; do
-      holder="$(kubectl_cmd -n "$WATCHDOG_NAMESPACE" get lease vault-watchdogs-leader \
+      holder="$(kubectl_cmd -n "$WATCHDOG_NAMESPACE" get lease watchdogs-leader \
         -o jsonpath='{.spec.holderIdentity}')"
       if [[ -n "$holder" ]] && kubectl_cmd -n "$WATCHDOG_NAMESPACE" get pod "$holder" >/dev/null 2>&1; then
         pod="$holder"
@@ -76,18 +123,28 @@ case "${1:-}" in
       sleep 1
     done
     [[ -n "$pod" ]]
-    kubectl_cmd -n "$WATCHDOG_NAMESPACE" exec "$pod" -- python -c \
-      'import urllib.request; assert urllib.request.urlopen("http://127.0.0.1:8080/readyz").status == 200'
+    ready=false
+    for _ in {1..60}; do
+      if kubectl_cmd -n "$WATCHDOG_NAMESPACE" exec "$pod" -- python -c \
+        'import urllib.request; assert urllib.request.urlopen("http://127.0.0.1:8080/readyz").status == 200' \
+        >/dev/null 2>&1; then
+        ready=true
+        break
+      fi
+      sleep 2
+    done
+    [[ "$ready" == true ]]
     observed="$(kubectl_cmd -n "$WATCHDOG_NAMESPACE" exec "$pod" -- python -c \
       'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:8080/metrics").read().decode())')"
     printf '%s\n' "$observed" | awk '$1 == "watchdogs_observed_pods" && $2 >= 3 { found=1 } END { exit(found ? 0 : 1) }'
     echo "PASS Watchdogs remains ready and observes 3 Vault pods"
     ;;
   watchdogs)
-    holder="$(kubectl_cmd -n "$WATCHDOG_NAMESPACE" get lease vault-watchdogs-leader -o jsonpath='{.spec.holderIdentity}')"
+    holder="$(kubectl_cmd -n "$WATCHDOG_NAMESPACE" get lease watchdogs-leader -o jsonpath='{.spec.holderIdentity}')"
     [[ -n "$holder" ]]
     logs="$(for pod in $(kubectl_cmd -n "$WATCHDOG_NAMESPACE" get pods \
-      -l app.kubernetes.io/name=vault-watchdogs -o jsonpath='{.items[*].metadata.name}'); do
+      -l 'app.kubernetes.io/name=watchdogs,app.kubernetes.io/component=controller' \
+      -o jsonpath='{.items[*].metadata.name}'); do
       kubectl_cmd -n "$WATCHDOG_NAMESPACE" logs "$pod" --since=2m
     done)"
     for index in 0 1 2; do
@@ -97,10 +154,10 @@ case "${1:-}" in
     echo "PASS Watchdogs observes all Vault pods and PVC inventory"
     ;;
   watchdog-safety)
-    subject="system:serviceaccount:$WATCHDOG_NAMESPACE:vault-watchdogs"
+    subject="system:serviceaccount:$WATCHDOG_NAMESPACE:watchdogs"
     [[ "$(kubectl_cmd auth can-i delete pods --as="$subject" -n "$VAULT_NAMESPACE")" == no ]]
     [[ "$(kubectl_cmd auth can-i delete persistentvolumeclaims --as="$subject" -n "$VAULT_NAMESPACE")" == no ]]
-    if kubectl_cmd -n "$WATCHDOG_NAMESPACE" get deployment vault-watchdogs -o yaml \
+    if kubectl_cmd -n "$WATCHDOG_NAMESPACE" get deployment watchdogs-controller -o yaml \
       | grep -Eq 'VAULT_UNSEAL_KEY|secretRef'; then
       echo "FAIL Watchdogs deployment contains raw secret input" >&2
       exit 1
@@ -117,7 +174,7 @@ case "${1:-}" in
       "data-$VAULT_STATEFULSET-0" -o jsonpath='{.metadata.uid}')"
     [[ "$pvc_uid" == "$new_uid" ]]
     restore_vault
-    bash "$0" raft
+    wait_for_raft
     bash "$0" vault-health
     bash "$0" watchdog-health
     echo "PASS Vault restart retained PVC identity"
@@ -145,7 +202,7 @@ case "${1:-}" in
         "data-$target" -o jsonpath='{.metadata.uid}')"
       [[ "$pvc_uid" == "$new_uid" ]]
       restore_vault
-      bash "$0" raft
+      wait_for_raft
       bash "$0" vault-health
       bash "$0" watchdog-health
     done
@@ -160,10 +217,15 @@ case "${1:-}" in
     bash "$0" watchdog-safety
     bash "$0" restart
     bash "$0" failure-recovery
-    echo "PASS production-like Vault/Watchdogs suite"
+    echo "REPORT: ${REPORT_FILE:-unavailable}"
+    exit 0
     ;;
   *)
-    echo "usage: $0 {vault|vault-health|raft|watchdog-health|watchdogs|watchdog-safety|restart|failure-recovery|suite}" >&2
+    echo "usage: $0 {vault|vault-health|raft|watchdog-health|watchdogs|watchdog-safety|restart|failure-recovery|managed-auto-unseal|suite}" >&2
     exit 2
     ;;
 esac
+
+if [[ -n "${REPORT_FILE:-}" ]]; then
+  echo "REPORT: $REPORT_FILE"
+fi

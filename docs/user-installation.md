@@ -1,23 +1,22 @@
 # Installing Vault Watchdogs
 
-This document is for users installing the released `vault-watchdogs` product.
-The current release provides observe-only Vault monitoring. Auto-unseal,
-destructive recovery, native key management, and the Watchdogs seal are not
-enabled by this installation contract yet.
+This document is for users installing the released `watchdogs` product.
+The default install provides Vault monitoring. The managed seal profile is
+opt-in and requires the transitSeal values from `docs/managed-seal-e2e.md`.
 
 ## Helm installation
 
 For the public Helm repository:
 
 ```bash
-helm repo add vault-watchdogs \
-  https://nulldoot2k.github.io/helm-watchdogs
+helm repo add watchdogs \
+  https://nulldoot2k.github.io/watchdogs
 helm repo update
 
 helm install watchdogs \
-  vault-watchdogs/vault-watchdogs \
-  --version 0.1.0 \
-  --namespace vault-watchdogs \
+  watchdogs/watchdogs \
+  --version 0.2.0 \
+  --namespace watchdogs \
   --create-namespace
 ```
 
@@ -25,9 +24,9 @@ The same chart is also published as an OCI artifact:
 
 ```bash
 helm install watchdogs \
-  oci://ghcr.io/nulldoot2k/vault-watchdogs/vault-watchdogs \
-  --version 0.1.0 \
-  --namespace vault-watchdogs \
+  oci://ghcr.io/nulldoot2k/watchdogs/watchdogs \
+  --version 0.2.0 \
+  --namespace watchdogs \
   --create-namespace
 ```
 
@@ -35,9 +34,9 @@ Use a values file only for deployment-specific settings:
 
 ```bash
 helm install watchdogs \
-  vault-watchdogs/vault-watchdogs \
-  --version 0.1.0 \
-  --namespace vault-watchdogs \
+  watchdogs/watchdogs \
+  --version 0.2.0 \
+  --namespace watchdogs \
   --create-namespace \
   -f watchdogs-values.yaml
 ```
@@ -51,7 +50,7 @@ Each release publishes a rendered, versioned manifest:
 
 ```bash
 kubectl apply -f \
-  https://github.com/nulldoot2k/helm-watchdogs/releases/download/v0.1.0/install.yaml
+  https://github.com/nulldoot2k/watchdogs/releases/download/v0.2.0/install.yaml
 ```
 
 The manifest creates Watchdogs resources only. It does not delete Vault pods,
@@ -62,9 +61,9 @@ PVCs, namespaces, or existing Vault configuration.
 For contributors testing a checkout:
 
 ```bash
-helm lint charts/vault-watchdogs
-helm install watchdogs ./charts/vault-watchdogs \
-  --namespace vault-watchdogs \
+helm lint charts/watchdogs
+helm install watchdogs ./charts/watchdogs \
+  --namespace watchdogs \
   --create-namespace
 ```
 
@@ -72,11 +71,11 @@ helm install watchdogs ./charts/vault-watchdogs \
 
 ```bash
 helm upgrade watchdogs \
-  vault-watchdogs/vault-watchdogs \
+  watchdogs/watchdogs \
   --version 0.2.0 \
-  --namespace vault-watchdogs
+  --namespace watchdogs
 
-helm uninstall watchdogs --namespace vault-watchdogs
+helm uninstall watchdogs --namespace watchdogs
 ```
 
 Uninstall removes Watchdogs resources only. Vault data and PVCs are not part of

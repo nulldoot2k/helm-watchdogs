@@ -8,5 +8,6 @@ src/watchdogs/
 └── controller/        observation, health, metrics and leader election
 ```
 
-The controller is intentionally observe-only in `v0.1.0`. It does not receive
-raw unseal material and does not mutate Vault resources.
+The default profile is observe-only. The API role additionally exposes the
+opt-in Transit-compatible seal endpoint; it never receives Shamir shares or
+Vault root tokens.

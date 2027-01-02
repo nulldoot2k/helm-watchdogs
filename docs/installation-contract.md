@@ -1,6 +1,6 @@
 # Installation contract
 
-This is the supported `v0.1.0` contract. Watchdogs is an independent,
+This is the supported `v0.2.0` contract. Watchdogs is an independent,
 observe-only controller installed beside an existing Kubernetes Vault cluster.
 It does not replace Vault seal, Transit, KMS, or HSM in this release.
 

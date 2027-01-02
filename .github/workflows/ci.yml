@@ -17,15 +17,17 @@ jobs:
         with:
           version: v3.17.3
       - name: Helm lint
-        run: helm lint charts/vault-watchdogs
+        run: helm lint charts/watchdogs
       - name: Helm template
-        run: helm template vault-watchdogs charts/vault-watchdogs -n vault-watchdogs > /tmp/vault-watchdogs.yaml
+        run: helm template watchdogs charts/watchdogs -n watchdogs > /tmp/watchdogs.yaml
       - name: Validate rendered Kubernetes YAML
         uses: instrumenta/kubeval@master
         with:
-          files: /tmp/vault-watchdogs.yaml
+          files: /tmp/watchdogs.yaml
       - name: Python syntax
-        run: python3 -m py_compile src/watchdogs/controller/app.py
+        run: PYTHONPYCACHEPREFIX=/tmp/watchdogs-pycache python3 -m py_compile src/watchdogs/controller/app.py src/watchdogs/controller/provider.py
+      - name: Static release gate
+        run: bash test/test/run-static.sh
 
   image:
     runs-on: ubuntu-latest
@@ -39,4 +41,4 @@ jobs:
         with:
           context: src/watchdogs/controller
           push: false
-          tags: vault-watchdogs/controller:ci
+          tags: watchdogs/controller:ci

@@ -1,0 +1,10 @@
+# Founder/maintainer approval is required for every change.
+* @nulldoot2k
+
+# High-risk product surfaces require explicit owner review.
+/.github/ @nulldoot2k
+/charts/ @nulldoot2k
+/src/ @nulldoot2k
+/docs/security-threat-model.md @nulldoot2k
+/docs/key-management.md @nulldoot2k
+/test/ @nulldoot2k

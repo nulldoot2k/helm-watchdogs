@@ -1,0 +1,49 @@
+global:
+  enabled: true
+  tlsDisable: true
+
+injector:
+  enabled: false
+
+server:
+  enabled: true
+  standalone:
+    enabled: false
+  dataStorage:
+    enabled: true
+    size: 10Gi
+  readinessProbe:
+    path: /v1/sys/health?standbyok=true&sealedcode=204&uninitcode=204
+  ha:
+    enabled: true
+    replicas: 3
+    raft:
+      enabled: true
+      setNodeId: true
+      config: |
+        ui = false
+        cluster_name = "watchdogs-transit-seal-e2e"
+
+        listener "tcp" {
+          address         = "[::]:8200"
+          cluster_address = "[::]:8201"
+          tls_disable     = 1
+        }
+
+        storage "raft" {
+          path = "/vault/data"
+        }
+
+        seal "transit" {
+          address         = "http://watchdogs.watchdogs.svc:8080"
+          token           = "env://VAULT_TRANSIT_SEAL_TOKEN"
+          key_name        = "watchdogs-seal"
+          mount_path      = "transit/"
+          disable_renewal = "true"
+        }
+
+        service_registration "kubernetes" {}
+  extraSecretEnvironmentVars:
+    - envName: VAULT_TRANSIT_SEAL_TOKEN
+      secretName: vault-seal-transit-auth
+      secretKey: token

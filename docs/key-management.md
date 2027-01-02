@@ -1,8 +1,8 @@
 # Future key-management design
 
 This document is a design note only. It is not implemented or included in
-`v0.1.0`. The current release is observe-only and does not store or manage
-Vault key material.
+`v0.2.0`. The default profile observes Vault. The managed profile exposes only
+a Transit-compatible encrypt/decrypt boundary and never exposes raw Vault keys.
 
 ## Goal
 

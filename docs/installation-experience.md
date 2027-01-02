@@ -1,7 +1,8 @@
 # Installation experience
 
 > This document describes the supported installation experience for the
-> observe-only `v0.1.0` release. Managed recovery is future work.
+> Watchdogs `v0.2.0` release. Managed seal is opt-in and requires the values
+> shown in `docs/managed-seal-e2e.md`.
 
 ## Product rule
 
@@ -15,10 +16,10 @@ product.
 For a Kubernetes Vault deployment, the normal installation is:
 
 ```bash
-helm repo add vault-watchdogs https://nulldoot2k.github.io/helm-watchdogs
+helm repo add watchdogs https://nulldoot2k.github.io/watchdogs
 helm repo update
-helm install watchdogs vault-watchdogs/vault-watchdogs \
-  --namespace vault-watchdogs \
+helm install watchdogs watchdogs/watchdogs \
+  --namespace watchdogs \
   --create-namespace \
   --set vault.namespace=vault
 ```
@@ -27,8 +28,8 @@ The chart uses the standard Vault Helm names by default. A client overrides
 discovery only when the Vault deployment is non-standard:
 
 ```bash
-helm install watchdogs vault-watchdogs/vault-watchdogs \
-  -n vault-watchdogs --create-namespace \
+helm install watchdogs watchdogs/watchdogs \
+  -n watchdogs --create-namespace \
   --set vault.namespace=security \
   --set vault.statefulSet=custom-vault
 ```
@@ -39,7 +40,7 @@ The project publishes a rendered, versioned installation manifest:
 
 ```bash
 kubectl apply -f \
-  https://github.com/nulldoot2k/helm-watchdogs/releases/download/v0.1.0/install.yaml
+  https://github.com/nulldoot2k/watchdogs/releases/download/v0.2.0/install.yaml
 ```
 
 The manifest creates only Watchdogs resources. It must not delete or mutate
@@ -50,8 +51,8 @@ Vault resources during installation.
 After installation, verify the deployment and controller logs:
 
 ```bash
-kubectl -n vault-watchdogs get pods,svc
-kubectl -n vault-watchdogs logs deploy/vault-watchdogs
+kubectl -n watchdogs get pods,svc
+kubectl -n watchdogs logs deploy/watchdogs
 ```
 
 ## Safety defaults
@@ -64,7 +65,7 @@ kubectl -n vault-watchdogs logs deploy/vault-watchdogs
 ## Upgrade and rollback
 
 ```bash
-helm upgrade watchdogs vault-watchdogs/watchdogs -n watchdogs
+helm upgrade watchdogs watchdogs/watchdogs -n watchdogs
 helm rollback watchdogs 1 -n watchdogs
 ```
 

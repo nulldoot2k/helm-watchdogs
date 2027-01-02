@@ -1,18 +1,55 @@
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: vault-watchdogs
 ---
+# Source: watchdogs/templates/serviceaccount.yaml
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: vault-watchdogs
-  namespace: vault-watchdogs
+  name: watchdogs
+  namespace: watchdogs
+
 ---
+# Source: watchdogs/templates/rbac.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: watchdogs-node-reader
+rules:
+- apiGroups: [""]
+  resources: ["nodes"]
+  verbs: ["get", "list"]
+
+---
+# Source: watchdogs/templates/rbac.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: watchdogs-node-reader
+subjects:
+- kind: ServiceAccount
+  name: watchdogs
+  namespace: watchdogs
+roleRef:
+  kind: ClusterRole
+  name: watchdogs-node-reader
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# Source: watchdogs/templates/rbac-leader.yaml
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: vault-watchdogs
+  name: watchdogs-leader
+  namespace: watchdogs
+rules:
+- apiGroups: ["coordination.k8s.io"]
+  resources: ["leases"]
+  verbs: ["get", "create", "update", "patch"]
+
+---
+# Source: watchdogs/templates/rbac.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: watchdogs
   namespace: vault
 rules:
 - apiGroups: [""]
@@ -24,109 +61,113 @@ rules:
 - apiGroups: [""]
   resources: ["persistentvolumeclaims"]
   verbs: ["get", "list"]
+
 ---
+# Source: watchdogs/templates/rbac-leader.yaml
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: vault-watchdogs
+  name: watchdogs-leader
+  namespace: watchdogs
+subjects:
+- kind: ServiceAccount
+  name: watchdogs
+  namespace: watchdogs
+roleRef:
+  kind: Role
+  name: watchdogs-leader
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# Source: watchdogs/templates/rbac.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: watchdogs
   namespace: vault
 subjects:
 - kind: ServiceAccount
-  name: vault-watchdogs
-  namespace: vault-watchdogs
+  name: watchdogs
+  namespace: watchdogs
 roleRef:
   kind: Role
-  name: vault-watchdogs
+  name: watchdogs
   apiGroup: rbac.authorization.k8s.io
+
 ---
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: vault-watchdogs-node-reader
-rules:
-- apiGroups: [""]
-  resources: ["nodes"]
-  verbs: ["get", "list"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: vault-watchdogs-node-reader
-subjects:
-- kind: ServiceAccount
-  name: vault-watchdogs
-  namespace: vault-watchdogs
-roleRef:
-  kind: ClusterRole
-  name: vault-watchdogs-node-reader
-  apiGroup: rbac.authorization.k8s.io
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: vault-watchdogs-leader
-  namespace: vault-watchdogs
-rules:
-- apiGroups: ["coordination.k8s.io"]
-  resources: ["leases"]
-  verbs: ["get", "create", "update", "patch"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: vault-watchdogs-leader
-  namespace: vault-watchdogs
-subjects:
-- kind: ServiceAccount
-  name: vault-watchdogs
-  namespace: vault-watchdogs
-roleRef:
-  kind: Role
-  name: vault-watchdogs-leader
-  apiGroup: rbac.authorization.k8s.io
----
+# Source: watchdogs/templates/service.yaml
 apiVersion: v1
 kind: Service
 metadata:
-  name: vault-watchdogs
-  namespace: vault-watchdogs
+  name: watchdogs
+  namespace: watchdogs
   labels:
-    app.kubernetes.io/name: vault-watchdogs
+    app.kubernetes.io/name: watchdogs
+    app.kubernetes.io/component: api
 spec:
+  type: ClusterIP
   selector:
-    app.kubernetes.io/name: vault-watchdogs
+    app.kubernetes.io/name: watchdogs
+    app.kubernetes.io/component: api
   ports:
   - name: health
     port: 8080
     targetPort: health
+
 ---
+# Source: watchdogs/templates/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: watchdogs-worker
+  namespace: watchdogs
+  labels:
+    app.kubernetes.io/name: watchdogs
+    app.kubernetes.io/component: worker
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: watchdogs
+    app.kubernetes.io/component: worker
+  ports:
+  - name: health
+    port: 8080
+    targetPort: health
+
+---
+# Source: watchdogs/templates/deployment.yaml
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: vault-watchdogs
-  namespace: vault-watchdogs
+  name: watchdogs-api
+  namespace: watchdogs
   labels:
-    app.kubernetes.io/name: vault-watchdogs
+    app.kubernetes.io/name: watchdogs
+    app.kubernetes.io/component: api
 spec:
-  replicas: 2
+  replicas: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: vault-watchdogs
+      app.kubernetes.io/name: watchdogs
+      app.kubernetes.io/component: api
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: vault-watchdogs
+        app.kubernetes.io/name: watchdogs
+        app.kubernetes.io/component: api
     spec:
-      serviceAccountName: vault-watchdogs
+      serviceAccountName: watchdogs
       securityContext:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
       containers:
       - name: watchdog
-        image: ghcr.io/nulldoot2k/vault-watchdogs/controller:v0.1.5
+        image: ghcr.io/nulldoot2k/watchdogs/controller:v0.2.0
         imagePullPolicy: IfNotPresent
         env:
+        - name: WATCHDOG_ROLE
+          value: "api"
         - name: POD_NAME
           valueFrom:
             fieldRef:
@@ -147,6 +188,8 @@ spec:
           value: "http"
         - name: VAULT_PORT
           value: "8200"
+        - name: VAULT_INTERNAL_SERVICE
+          value: "vault-internal.vault.svc"
         - name: WATCHDOG_INTERVAL_SECONDS
           value: "10"
         - name: HEALTH_PORT
@@ -170,13 +213,196 @@ spec:
           periodSeconds: 10
         securityContext:
           allowPrivilegeEscalation: false
-          readOnlyRootFilesystem: true
           capabilities:
-            drop: ["ALL"]
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
         resources:
-          requests:
-            cpu: 10m
-            memory: 32Mi
           limits:
             cpu: 100m
             memory: 128Mi
+          requests:
+            cpu: 10m
+            memory: 32Mi
+
+---
+# Source: watchdogs/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: watchdogs-controller
+  namespace: watchdogs
+  labels:
+    app.kubernetes.io/name: watchdogs
+    app.kubernetes.io/component: controller
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: watchdogs
+      app.kubernetes.io/component: controller
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: watchdogs
+        app.kubernetes.io/component: controller
+    spec:
+      serviceAccountName: watchdogs
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: watchdog
+        image: ghcr.io/nulldoot2k/watchdogs/controller:v0.2.0
+        imagePullPolicy: IfNotPresent
+        env:
+        - name: WATCHDOG_ROLE
+          value: "controller"
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: LEASE_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: WATCHDOG_NAMESPACE
+          value: "vault"
+        - name: VAULT_LABEL_SELECTOR
+          value: "app.kubernetes.io/name=vault"
+        - name: VAULT_STATEFULSET
+          value: "vault"
+        - name: VAULT_SERVICE
+          value: "vault-active"
+        - name: VAULT_SCHEME
+          value: "http"
+        - name: VAULT_PORT
+          value: "8200"
+        - name: VAULT_INTERNAL_SERVICE
+          value: "vault-internal.vault.svc"
+        - name: WATCHDOG_INTERVAL_SECONDS
+          value: "10"
+        - name: HEALTH_PORT
+          value: "8080"
+        - name: WATCHDOG_MODE
+          value: "observe"
+        ports:
+        - name: health
+          containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: health
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: health
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        resources:
+          limits:
+            cpu: 100m
+            memory: 128Mi
+          requests:
+            cpu: 10m
+            memory: 32Mi
+
+---
+# Source: watchdogs/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: watchdogs-worker
+  namespace: watchdogs
+  labels:
+    app.kubernetes.io/name: watchdogs
+    app.kubernetes.io/component: worker
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: watchdogs
+      app.kubernetes.io/component: worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: watchdogs
+        app.kubernetes.io/component: worker
+    spec:
+      serviceAccountName: watchdogs
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: watchdog
+        image: ghcr.io/nulldoot2k/watchdogs/controller:v0.2.0
+        imagePullPolicy: IfNotPresent
+        env:
+        - name: WATCHDOG_ROLE
+          value: "worker"
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: LEASE_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: WATCHDOG_NAMESPACE
+          value: "vault"
+        - name: VAULT_LABEL_SELECTOR
+          value: "app.kubernetes.io/name=vault"
+        - name: VAULT_STATEFULSET
+          value: "vault"
+        - name: VAULT_SERVICE
+          value: "vault-active"
+        - name: VAULT_SCHEME
+          value: "http"
+        - name: VAULT_PORT
+          value: "8200"
+        - name: VAULT_INTERNAL_SERVICE
+          value: "vault-internal.vault.svc"
+        - name: WATCHDOG_INTERVAL_SECONDS
+          value: "10"
+        - name: HEALTH_PORT
+          value: "8080"
+        - name: WATCHDOG_MODE
+          value: "observe"
+        ports:
+        - name: health
+          containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: health
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: health
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        resources:
+          limits:
+            cpu: 100m
+            memory: 128Mi
+          requests:
+            cpu: 10m
+            memory: 32Mi

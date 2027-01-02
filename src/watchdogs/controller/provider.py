@@ -1,14 +1,21 @@
 """Key-provider boundary for Watchdogs.
 
 The controller never receives or stores raw key material. A client can attach
-an external key service through this interface; the Observer release does not
-invoke mutating key operations yet.
+an external key service through this interface. The transit seal endpoint is a
+separate API-role capability and never passes raw key material through this
+boundary.
 """
 
 import json
 import os
 import ssl
 import urllib.request
+
+
+_RAW_KEY_FIELDS = {
+    "key", "keys", "unseal_key", "unseal_keys", "recovery_key",
+    "recovery_keys", "secret", "plaintext", "share", "shares",
+}
 
 
 class KeyProviderError(RuntimeError):
@@ -21,6 +28,27 @@ class KeyProvider:
 
     def begin_unseal(self, cluster_id, node_id, nonce):
         raise NotImplementedError
+
+    def submit_operation(self, operation):
+        """Submit operation metadata; raw key material is never accepted."""
+        validate_operation(operation)
+        return self.begin_unseal(
+            cluster_id=operation["cluster_id"],
+            node_id=operation["node_id"],
+            nonce=operation["nonce"],
+        )
+
+
+def validate_operation(operation):
+    if not isinstance(operation, dict):
+        raise KeyProviderError("operation must be a JSON object")
+    if _RAW_KEY_FIELDS.intersection(operation):
+        raise KeyProviderError("raw key material is not accepted")
+    for field in ("action", "cluster_id", "node_id", "nonce"):
+        if not isinstance(operation.get(field), str) or not operation[field].strip():
+            raise KeyProviderError(f"operation field {field} must be a non-empty string")
+    if operation["action"] != "unseal":
+        raise KeyProviderError("unsupported operation action")
 
 
 class ExternalHTTPKeyProvider(KeyProvider):

@@ -1,0 +1,96 @@
+# Copy this file to values.yaml and customize it for the client Vault cluster.
+# Do not put Vault tokens, unseal keys, private keys, or certificates here.
+
+image:
+  repository: ghcr.io/nulldoot2k/watchdogs/controller
+  tag: v0.2.0
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+vault:
+  namespace: vault
+  service: vault-active
+  statefulSet: vault
+  labelSelector: app.kubernetes.io/name=vault
+  scheme: https
+  port: 8200
+  tls:
+    enabled: true
+    caSecretName: watchdogs-vault-ca
+    caKey: ca.crt
+    # Leave empty when the Vault certificate contains the StatefulSet DNS name;
+    # otherwise set the certificate SAN explicitly.
+    serverName: ""
+
+api:
+  enabled: true
+  replicas: 1
+  service:
+    enabled: true
+    type: ClusterIP
+    port: 8080
+
+controller:
+  enabled: true
+  replicas: 1
+
+worker:
+  enabled: true
+  replicas: 2
+  concurrency: 1
+  maxAttempts: 3
+  authTokenSecretName: ""
+
+watchdog:
+  intervalSeconds: 10
+  healthPort: 8080
+  mode: observe
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  podSecurityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+
+keyProvider:
+  url: ""
+  tokenSecretName: ""
+  tokenKey: token
+  caSecretName: ""
+  caKey: ca.crt
+
+# Optional managed seal profile. Create these Secrets out-of-band and protect
+# them with Kubernetes encryption at rest and narrow RBAC.
+transitSeal:
+  enabled: false
+  keyName: watchdogs-seal
+  keySecretName: watchdogs-transit-key
+  keySecretKey: key.b64
+  tokenSecretName: watchdogs-transit-token
+  tokenSecretKey: token
+
+service:
+  enabled: true
+  type: ClusterIP
+  port: 8080
+
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}

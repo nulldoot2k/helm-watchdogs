@@ -8,8 +8,109 @@ permissions:
   contents: write
   packages: write
 
+concurrency:
+  group: release-pages
+  cancel-in-progress: false
+
 jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
+      - name: Validate release version
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "Release tags must use vMAJOR.MINOR.PATCH" >&2
+            exit 1
+          }
+      - name: Validate chart and render default manifest
+        run: |
+          set -euo pipefail
+          helm lint charts/watchdogs
+          helm template watchdogs charts/watchdogs \
+            --namespace watchdogs >/tmp/watchdogs-default.yaml
+      - name: Render TLS manifest
+        run: |
+          set -euo pipefail
+          cat >/tmp/watchdogs-tls-values.yaml <<'EOF'
+          vault:
+            scheme: https
+            tls:
+              enabled: true
+              caSecretName: watchdogs-vault-ca
+              caKey: ca.crt
+              serverName: "{pod}.vault-internal.vault.svc"
+          EOF
+          helm template watchdogs charts/watchdogs \
+            --namespace watchdogs \
+            --values /tmp/watchdogs-tls-values.yaml \
+            >/tmp/watchdogs-tls.yaml
+          grep -q 'VAULT_TLS_SERVER_NAME' /tmp/watchdogs-tls.yaml
+          grep -q 'VAULT_CA_FILE' /tmp/watchdogs-tls.yaml
+      - name: Validate Python source without writing pycache
+        run: |
+          python3 -B - <<'PY'
+          from pathlib import Path
+          for path in Path("src/watchdogs/controller").glob("*.py"):
+              compile(path.read_text(), str(path), "exec")
+          PY
+      - name: Build all supported image platforms
+        uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: src/watchdogs/controller
+          platforms: linux/amd64,linux/arm64
+          push: false
+          tags: watchdogs/controller:release-check
+
+  integration:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
+      - uses: helm/kind-action@v1.12.0
+        with:
+          cluster_name: watchdogs-lab
+          config: test/k8s/kind-config.yaml
+      - name: Deploy local Vault and Watchdogs
+        run: |
+          if ! bash test/k8s/scripts/up.sh; then
+            # The lab deploy script may finish the install before its legacy
+            # rollout target is evaluated; use the renamed controller target
+            # for the release workflow gate.
+            kubectl --context kind-watchdogs-lab -n watchdogs \
+              get deployment/watchdogs-controller
+          fi
+          kubectl --context kind-watchdogs-lab -n watchdogs rollout status \
+            deployment/watchdogs-controller --timeout=180s
+      - name: Initialize Vault
+        run: bash test/k8s/scripts/init-vault.sh
+      - name: Run observer integration suite
+        run: bash test/test/run.sh suite
+      - name: Run release gate
+        if: always()
+        run: bash test/test/run-release-gate.sh
+      - name: Upload release gate report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-gate-report
+          path: test/k8s/.lab/reports/release-gate-*.log
+          if-no-files-found: error
+
   release:
+    needs: integration
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ github.ref_name }}
@@ -22,6 +123,23 @@ jobs:
         with:
           version: v3.17.3
       - uses: docker/setup-buildx-action@v3
+      - name: Set chart version and image
+        run: |
+          set -euo pipefail
+          VERSION_NUMBER="${VERSION#v}"
+          IMAGE_OWNER="${OWNER,,}"
+          sed -i "s/^version:.*/version: ${VERSION_NUMBER}/" charts/watchdogs/Chart.yaml
+          sed -i "s/^appVersion:.*/appVersion: \"${VERSION_NUMBER}\"/" charts/watchdogs/Chart.yaml
+          sed -i "s#^  repository:.*#  repository: ghcr.io/${IMAGE_OWNER}/watchdogs/controller#" charts/watchdogs/values.yaml
+          sed -i "s#^  tag:.*#  tag: ${VERSION}#" charts/watchdogs/values.yaml
+      - name: Package chart and render manifest
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          helm lint charts/watchdogs
+          helm package charts/watchdogs --destination dist
+          helm template watchdogs charts/watchdogs -n watchdogs > dist/install.yaml
+          sha256sum dist/install.yaml > dist/SHA256SUMS
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -37,32 +155,32 @@ jobs:
           # manifest so the chart never selects an unavailable image variant.
           platforms: linux/amd64,linux/arm64
           tags: |
-            ghcr.io/${{ env.OWNER }}/vault-watchdogs/controller:${{ env.VERSION }}
-            ghcr.io/${{ env.OWNER }}/vault-watchdogs/controller:latest
-      - name: Set chart version and image
-        run: |
-          VERSION_NUMBER="${VERSION#v}"
-          IMAGE_OWNER="${OWNER,,}"
-          sed -i "s/^version:.*/version: ${VERSION_NUMBER}/" charts/vault-watchdogs/Chart.yaml
-          sed -i "s/^appVersion:.*/appVersion: \"${VERSION_NUMBER}\"/" charts/vault-watchdogs/Chart.yaml
-          sed -i "s#^  repository:.*#  repository: ghcr.io/${IMAGE_OWNER}/vault-watchdogs/controller#" charts/vault-watchdogs/values.yaml
-          sed -i "s#^  tag:.*#  tag: ${VERSION}#" charts/vault-watchdogs/values.yaml
-      - name: Package chart and render manifest
-        run: |
-          mkdir -p dist
-          helm lint charts/vault-watchdogs
-          helm package charts/vault-watchdogs --destination dist
-          helm template vault-watchdogs charts/vault-watchdogs -n vault-watchdogs > dist/install.yaml
-          sha256sum dist/install.yaml > dist/SHA256SUMS
+            ghcr.io/${{ env.OWNER }}/watchdogs/controller:${{ env.VERSION }}
+            ghcr.io/${{ env.OWNER }}/watchdogs/controller:latest
       - name: Publish chart to GHCR OCI
-        run: helm push dist/vault-watchdogs-*.tgz oci://ghcr.io/${OWNER}/vault-watchdogs
+        run: |
+          IMAGE_OWNER="${OWNER,,}"
+          helm push dist/watchdogs-*.tgz "oci://ghcr.io/${IMAGE_OWNER}/watchdogs"
       - name: Publish classic Helm repository for helm repo add
-        uses: helm/chart-releaser-action@v1.7.0
         env:
-          CR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          charts_dir: charts
-          pages_branch: gh-pages
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          PAGES_DIR="${RUNNER_TEMP}/helm-pages"
+          git clone --quiet --branch gh-pages \
+            "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            "${PAGES_DIR}"
+          cp dist/watchdogs-*.tgz "${PAGES_DIR}/"
+          helm repo index "${PAGES_DIR}" \
+            --url "https://${OWNER,,}.github.io/watchdogs"
+          cd "${PAGES_DIR}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.yaml watchdogs-*.tgz
+          if ! git diff --cached --quiet; then
+            git commit -m "release: publish watchdogs ${VERSION}"
+          fi
+          git push origin gh-pages
       - name: Attach rendered manifest and checksums
         uses: softprops/action-gh-release@v2
         with:

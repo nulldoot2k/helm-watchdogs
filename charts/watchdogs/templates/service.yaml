@@ -1,0 +1,62 @@
+{{- if and .Values.service.enabled .Values.api.enabled .Values.api.service.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ default "watchdogs" .Values.api.service.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: watchdogs
+    app.kubernetes.io/component: api
+spec:
+  type: {{ default .Values.service.type .Values.api.service.type }}
+  selector:
+    app.kubernetes.io/name: watchdogs
+    app.kubernetes.io/component: api
+  ports:
+  - name: health
+    port: {{ default .Values.service.port .Values.api.service.port }}
+    targetPort: health
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: watchdogs-worker
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: watchdogs
+    app.kubernetes.io/component: worker
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: watchdogs
+    app.kubernetes.io/component: worker
+  ports:
+  - name: health
+    port: {{ .Values.watchdog.healthPort }}
+    targetPort: health
+{{- end }}
+{{- if and .Values.metrics.enabled .Values.metrics.serviceMonitor.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: watchdogs
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: watchdogs
+    {{- with .Values.metrics.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: watchdogs
+      app.kubernetes.io/component: api
+  namespaceSelector:
+    matchNames:
+    - {{ .Release.Namespace }}
+  endpoints:
+  - port: health
+    path: /metrics
+    interval: {{ .Values.metrics.serviceMonitor.interval | quote }}
+{{- end }}

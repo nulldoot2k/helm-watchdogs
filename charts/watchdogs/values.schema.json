@@ -56,6 +56,47 @@
       },
       "required": ["replicas", "intervalSeconds", "healthPort", "mode", "resources", "nodeSelector", "tolerations", "affinity", "topologySpreadConstraints", "podSecurityContext", "securityContext"]
     },
+    "api": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "replicas": {"type": "integer", "minimum": 1},
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "name": {"type": "string"},
+            "type": {"type": "string", "enum": ["ClusterIP", "NodePort", "LoadBalancer"]},
+            "port": {"type": "integer", "minimum": 1, "maximum": 65535}
+          },
+          "required": ["enabled", "type", "port"]
+        }
+      },
+      "required": ["enabled", "replicas", "service"]
+    },
+    "controller": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "replicas": {"type": "integer", "minimum": 1}
+      },
+      "required": ["enabled", "replicas"]
+    },
+    "worker": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "replicas": {"type": "integer", "minimum": 1},
+        "concurrency": {"type": "integer", "minimum": 1},
+        "maxAttempts": {"type": "integer", "minimum": 1},
+        "authTokenSecretName": {"type": "string"}
+      },
+      "required": ["enabled", "replicas", "concurrency", "maxAttempts"]
+    },
     "service": {
       "type": "object",
       "additionalProperties": false,
@@ -71,7 +112,16 @@
       "additionalProperties": false,
       "properties": {
         "enabled": {"type": "boolean"},
-        "serviceMonitor": {"type": "object"}
+        "serviceMonitor": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "interval": {"type": "string", "minLength": 1},
+            "labels": {"type": "object"}
+          },
+          "required": ["enabled", "interval", "labels"]
+        }
       },
       "required": ["enabled", "serviceMonitor"]
     },
@@ -86,6 +136,19 @@
         "caKey": {"type": "string"}
       },
       "required": ["url", "tokenSecretName", "tokenKey", "caSecretName", "caKey"]
+    },
+    "transitSeal": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "keyName": {"type": "string", "minLength": 1},
+        "keySecretName": {"type": "string"},
+        "keySecretKey": {"type": "string", "minLength": 1},
+        "tokenSecretName": {"type": "string"},
+        "tokenSecretKey": {"type": "string", "minLength": 1}
+      },
+      "required": ["enabled", "keyName", "keySecretName", "keySecretKey", "tokenSecretName", "tokenSecretKey"]
     }
   },
   "required": ["image", "vault", "watchdog", "service", "metrics", "keyProvider"]

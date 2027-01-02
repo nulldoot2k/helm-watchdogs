@@ -1,7 +1,7 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: vault-watchdogs
+  name: watchdogs
   namespace: {{ .Values.vault.namespace }}
 rules:
 - apiGroups: [""]
@@ -17,21 +17,21 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: vault-watchdogs
+  name: watchdogs
   namespace: {{ .Values.vault.namespace }}
 subjects:
 - kind: ServiceAccount
-  name: vault-watchdogs
+  name: watchdogs
   namespace: {{ .Release.Namespace }}
 roleRef:
   kind: Role
-  name: vault-watchdogs
+  name: watchdogs
   apiGroup: rbac.authorization.k8s.io
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: vault-watchdogs-node-reader
+  name: watchdogs-node-reader
 rules:
 - apiGroups: [""]
   resources: ["nodes"]
@@ -40,12 +40,12 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: vault-watchdogs-node-reader
+  name: watchdogs-node-reader
 subjects:
 - kind: ServiceAccount
-  name: vault-watchdogs
+  name: watchdogs
   namespace: {{ .Release.Namespace }}
 roleRef:
   kind: ClusterRole
-  name: vault-watchdogs-node-reader
+  name: watchdogs-node-reader
   apiGroup: rbac.authorization.k8s.io

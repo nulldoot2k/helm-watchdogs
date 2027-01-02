@@ -11,10 +11,19 @@ INIT_FILE="$STATE_DIR/${VAULT_RELEASE}-init.json"
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
 mkdir -p "$STATE_DIR"
 
-if [[ ! -s "$INIT_FILE" ]]; then
+initialized="$(kubectl --context "$CONTEXT" -n "$VAULT_NAMESPACE" exec "$VAULT_RELEASE-0" -- \
+  env VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/vault/userconfig/vault-tls/ca.crt \
+  vault status -format=json 2>/dev/null | jq -r '.initialized' || true)"
+
+# A recreated local cluster can have an old state file while its new Vault
+# data directory is empty. Never use old keys for an uninitialized cluster.
+if [[ "$initialized" == false ]]; then
   kubectl --context "$CONTEXT" -n "$VAULT_NAMESPACE" exec "$VAULT_RELEASE-0" -- \
     env VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/vault/userconfig/vault-tls/ca.crt vault operator init \
     -key-shares=5 -key-threshold=3 -format=json > "$INIT_FILE"
+elif [[ "$initialized" != true || ! -s "$INIT_FILE" ]]; then
+  echo "Vault initialization state cannot be determined safely" >&2
+  exit 1
 fi
 
 unseal_if_needed() {
